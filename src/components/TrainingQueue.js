@@ -2,8 +2,6 @@ import React from 'react';
 import { Button, Progress, Table } from 'reactstrap';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 
-import { parseServerDate } from '../utils/dates';
-
 // No import of utils/feature-utils or config/constants here: they pull in
 // csv-parse, keep this component light. Same values as MODEL_TYPES.SURVIVAL
 // and same display as formatMetric (3 decimals, mean (inf - sup)).
@@ -85,7 +83,7 @@ const TrainingQueue = ({
                     </td>
                     <td>
                       {model.created_at
-                        ? parseServerDate(model.created_at).toLocaleString()
+                        ? new Date(model.created_at).toLocaleString()
                         : '-'}
                     </td>
                     <td>{model.best_algorithm || '-'}</td>

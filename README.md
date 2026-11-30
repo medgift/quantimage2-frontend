@@ -14,7 +14,7 @@ Requires backend **3.5.0** (analysis setups, with its migration run first); depl
 - **Copy setup / collection** — "Copy setup…" copies a setup from any extraction of the album (or duplicates one in place), optionally with its collections, and reports dropped patients, patients outside the split and dropped features. Each collection can be copied to another locked setup of the extraction.
 - **Model Training** — A single view: training form (with the setup, outcome and split in its header), progress, and the models already trained in this setup + collection below, with a link to Model Evaluation. With unsaved feature-selection changes, a warning names the collection the model will be trained on, and clicking Train opens the save-collection window ("Save Collection", or "Train on '<collection>' instead"). Training sends only the setup; labels and split come from the server.
 - **Model Evaluation** — Lists only the setup's models, so models of different setups can't be compared; selecting models trained on different splits (legacy setups) shows a warning naming them. Errors from compare / plots / delete are shown instead of being swallowed.
-- **Dates** — Lock and training dates are shown in local time (the backend sends UTC).
+- **Dates** — All dates are shown in local time (backend 3.5.0 sends them with a UTC offset).
 
 ### 3.4
 

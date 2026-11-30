@@ -49,7 +49,6 @@ src/
 │   ├── clinical-feature-id.js  builds/parses `<file_id>::<name>` clinical IDs
 │   ├── setups.js           buildFeaturesPath, setupLandingPath, groupSetups, defaultSetup, splitKey
 │   ├── outcome-counts.js   label counts of an outcome (per class / Events-Censored)
-│   ├── dates.js            parseServerDate (backend timestamps are naive UTC)
 │   └── multipart-parser.js parses /extractions/:id/feature-details (tabular + chart)
 ├── components/          Reusable widgets (FeatureTable, FilterTree, ClinicalFeatureTable, etc.)
 ├── Features.js          Hub page, scoped to an analysis setup (`/features/:albumID/setup/:setupID/...`): tabs `overview / table / setup / clinical-features / visualize / train / models`
@@ -63,12 +62,9 @@ State management: Context + useState only. No Redux. Page-level state lives in `
 ## Common commands
 
 ```bash
-# Dev server (with hot reload via volume mount):
-docker compose up                                 # http://localhost:3000
-
-# Local Yarn (no Docker):
+# Dev server (always Yarn in development; Docker is for production only):
 yarn install
-yarn start
+yarn start                                        # http://localhost:3000
 
 # Tests:
 yarn test                                         # interactive watch mode
@@ -98,7 +94,7 @@ npx eslint <files>
 - **`config-overrides.js` (via `react-app-rewired`) is required** for Monaco Editor + Node.js polyfills (webpack 5 dropped them). Do not `eject` and do not bypass the rewire.
 - **Web workers in `public/workers/` are not bundled** — they're served as static files. They cannot use ES `import`; use `importScripts()`.
 - **Token: never log `keycloak.token`, never put it in localStorage.** Pass it as the first arg to every `Backend.*` / `Kheops.*` method; the `@react-keycloak/web` provider keeps it fresh.
-- **Analysis setups own the outcome, labels and split.** The selected setup is in the URL (build every `/features` link with `buildFeaturesPath` from `utils/setups.js`); `selectedLabelCategory`, the split and the collections/models lists are derived from it. Drafts edit outcome/split via `PATCH /analysis-setups/:id`; locked setups are read-only (`DataSplitting` `locked` must never write). Old `/features/:albumID/...` and `/models/:albumID` URLs go through `FeaturesRedirect`. Backend timestamps are naive UTC: display them with `utils/dates.parseServerDate`.
+- **Analysis setups own the outcome, labels and split.** The selected setup is in the URL (build every `/features` link with `buildFeaturesPath` from `utils/setups.js`); `selectedLabelCategory`, the split and the collections/models lists are derived from it. Drafts edit outcome/split via `PATCH /analysis-setups/:id`; locked setups are read-only (`DataSplitting` `locked` must never write). Old `/features/:albumID/...` and `/models/:albumID` URLs go through `FeaturesRedirect`.
 - **Exit prompt hook (`useExitPrompt`)** must be reset on unmount, otherwise the "Leave site?" warning sticks across page navigations.
 
 ## Backend ↔ frontend contract notes

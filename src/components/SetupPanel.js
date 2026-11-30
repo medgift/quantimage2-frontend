@@ -8,7 +8,6 @@ import Backend from '../services/backend';
 import MyModal from './MyModal';
 import { isDraft, isUnassigned, SETUP_KINDS } from '../utils/setups';
 import { DATA_SPLITTING_TYPES } from '../config/constants';
-import { parseServerDate } from '../utils/dates';
 
 // The Setup tab: draft editors (outcome, labels, split) + Lock, or the
 // read-only summary of a locked/legacy setup
@@ -258,7 +257,7 @@ export function SetupSummary({ setup, labelCounts, onCopyInPlace }) {
               <th>
                 <FontAwesomeIcon icon="lock" /> Locked
               </th>
-              <td>{parseServerDate(setup.locked_at).toLocaleString()}</td>
+              <td>{new Date(setup.locked_at).toLocaleString()}</td>
             </tr>
           )}
         </tbody>

@@ -987,19 +987,9 @@ function Features() {
     async (fields) => {
       if (!currentSetup) return;
 
-      // A reset split is recomputed automatically: it isn't manual any more
-      const resetsSplit =
-        fields[PATIENT_FIELDS.TRAINING] === null &&
-        fields[PATIENT_FIELDS.TEST] === null;
-      const update =
-        resetsSplit &&
-        currentSetup.train_test_split_type === TRAIN_TEST_SPLIT_TYPES.MANUAL
-          ? { ...fields, train_test_split_type: TRAIN_TEST_SPLIT_TYPES.AUTO }
-          : fields;
-
       try {
         replaceSetup(
-          await Backend.updateSetup(keycloak.token, currentSetup.id, update)
+          await Backend.updateSetup(keycloak.token, currentSetup.id, fields)
         );
       } catch (err) {
         alertRef.current.error(err.message);
