@@ -28,18 +28,24 @@ socket.on(SOCKETIO_MESSAGES.EXTRACTION_STATUS, (status) => {
 
 ### `Features.js` – Main Feature Workflow Hub
 
+Everything happens inside an **analysis setup** (outcome + labels + data split of the latest extraction, frozen by Lock), selected in `components/SetupSelection.js`.
+
 **Tabs (via URL param `:tab`):**
-- `overview` – Feature table (radiomic features)
-- `clinical` – Clinical features editor
-- `visualisation` – Heatmap / UMAP visualization
-- `outcomes` – Outcome labeling (classification or survival)
-- `datasplitting` – Train/test split configuration
-- `train` – Model training interface
-- `models` – Trained model list for this extraction
+- `overview` – Extraction summary (setup's split and label balance)
+- `table` – Feature table
+- `setup` – `components/SetupPanel.js`: draft = outcome/labels (`Outcomes`) + split (`DataSplitting`) + Lock; locked/legacy = read-only summary
+- `clinical-features` – Clinical features editor
+- `visualize` – Heatmap / UMAP / feature selection → save collection (locked setups only)
+- `train` – Training form + training queue of the setup + collection (locked setups only)
+- `models` – Model evaluation, models of the setup only (locked setups only)
+
+Drafts block `visualize` / `train` / `models` ("Lock the setup first"); the Unassigned setup offers only `overview` / `table`.
 
 **URL patterns:**
-- `/features/:albumID/:tab` – Album-level features (latest extraction)
-- `/features/:albumID/collection/:collectionID/:tab` – Feature collection (subset)
+- `/features/:albumID/setup/:setupID/:tab` – Setup, "All features"
+- `/features/:albumID/setup/:setupID/collection/:collectionID/:tab` – Collection of the setup
+- `/features/:albumID/setups` – No setup yet (Setup tab empty state)
+- Old `/features/:albumID/:tab`, `/features/:albumID/collection/:collectionID/:tab` and `/models/:albumID` → `components/FeaturesRedirect.js` (default setup of the latest extraction)
 
 **Key state:**
 ```javascript

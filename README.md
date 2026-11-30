@@ -4,6 +4,18 @@
 
 These version numbers refer to frontend releases for this repository.
 
+### 3.5
+
+Requires backend **3.5.0** (analysis setups, with its migration run first); deploy both together.
+
+- **Analysis setups** — An analysis setup (an outcome, its labels and a train/test or full-dataset split of the latest extraction) is now the top-level choice on the Features page, picked in a new selector above the collections list. URLs carry it: `/features/<album>/setup/<setup>/<tab>` (and `/collection/<collection>/<tab>`). Old bookmarks, the Dashboard's "Explore Features" and `/models/<album>` land on the most recently updated setup of the latest extraction (keeping a bookmarked collection in its own setup).
+- **Setup tab** — Replaces the Outcomes and Data Splitting tabs. On a **draft** setup you pick or create the outcome, edit its labels and tune the split as before, all saved on the setup; saving labels resets only that draft's split. **Lock setup** freezes labels and split (patients without a complete label are dropped and the count is shown; validation errors from the backend are listed). A **locked** setup shows a read-only summary (outcome, label counts, split, patient IDs on demand, lock date) with "New setup from this one". Outcomes whose labels a locked setup uses can only be renamed. Setups can be deleted (with their collections and models).
+- **Gating** — On a draft, Feature Selection, Model Training and Model Evaluation are disabled ("Lock the setup first"). Data migrated from before setups appears as **Legacy** setups (with a warning when their models were trained on different splits) and an **Unassigned** setup (Overview, Feature Table and "Copy to setup…" only).
+- **Copy setup / collection** — "Copy setup…" copies a setup from any extraction of the album (or duplicates one in place), optionally with its collections, and reports dropped patients, patients outside the split and dropped features. Each collection can be copied to another locked setup of the extraction.
+- **Model Training** — A single view: training form (with the setup, outcome and split in its header), progress, and the models already trained in this setup + collection below, with a link to Model Evaluation. With unsaved feature-selection changes, a warning names the collection the model will be trained on, and clicking Train opens the save-collection window ("Save Collection", or "Train on '<collection>' instead"). Training sends only the setup; labels and split come from the server.
+- **Model Evaluation** — Lists only the setup's models, so models of different setups can't be compared; selecting models trained on different splits (legacy setups) shows a warning naming them. Errors from compare / plots / delete are shown instead of being swallowed.
+- **Dates** — Lock and training dates are shown in local time (the backend sends UTC).
+
 ### 3.4
 
 - **FDR feature selection** — The Feature Selection panel on the Visualisation page replaces F-value ranking with Benjamini-Hochberg FDR screening: each selected feature is tested on its own against the outcome, and a slider and chart show how many features are kept at each q-value (0.05 by default), along with the kept features and their adjusted p-values. Available once an outcome is selected, and requires the backend FDR endpoint (`POST /fdr/simpleFDR`).

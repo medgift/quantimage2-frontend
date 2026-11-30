@@ -1,21 +1,19 @@
 ## Model Training Flow
 
 ```
-User navigates to /features/:albumID/train tab
+User navigates to /features/:albumID/setup/:setupID[/collection/:collectionID]/train
+  (locked setups only)
   │
   ├─ Train.js component displays algorithm options (LR, SVM, RF, CoxPH, etc.)
   │
   ├─ User clicks "Train Model" button
   │     Calls trainModel() from utils/feature-utils.js
   │       POST /models/:albumID with:
-  │         - extractionID
-  │         - collectionID (if feature subset)
-  │         - labelCategoryID
-  │         - labels (tabular format)
-  │         - dataSplittingType (fulldataset | traintest)
-  │         - trainTestSplitType (automatic | manual)
-  │         - trainingPatients, testPatients
-  │         - usedModalities, usedROIs
+  │         - extraction-id
+  │         - collection-id (if feature subset)
+  │         - setup-id (outcome, labels and split are read from the
+  │           locked setup on the server, never sent by the browser)
+  │         - studies, album, modalities, rois
   │
   │     Backend:
   │       - Fetches features from DB

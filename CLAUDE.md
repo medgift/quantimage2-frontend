@@ -47,9 +47,12 @@ src/
 │   ├── feature-naming.js   parses `{modality}‑{roi}‑{name}` (U+2011 separator)
 │   ├── feature-utils.js    assembleFeatures, trainModel, formatMetric, getModelLabel
 │   ├── clinical-feature-id.js  builds/parses `<file_id>::<name>` clinical IDs
+│   ├── setups.js           buildFeaturesPath, setupLandingPath, groupSetups, defaultSetup, splitKey
+│   ├── outcome-counts.js   label counts of an outcome (per class / Events-Censored)
+│   ├── dates.js            parseServerDate (backend timestamps are naive UTC)
 │   └── multipart-parser.js parses /extractions/:id/feature-details (tabular + chart)
 ├── components/          Reusable widgets (FeatureTable, FilterTree, ClinicalFeatureTable, etc.)
-├── Features.js          Hub page: tabs `overview / clinical / visualisation / outcomes / datasplitting / train / models`
+├── Features.js          Hub page, scoped to an analysis setup (`/features/:albumID/setup/:setupID/...`): tabs `overview / table / setup / clinical-features / visualize / train / models`
 ├── Visualisation.js     Heatmap + UMAP; feature selection tree → "save as collection"
 ├── ModelOverview.js     Trained-model list + comparison
 └── public/workers/      Plain JS Web Workers (NOT bundled by webpack)
@@ -95,10 +98,12 @@ npx eslint <files>
 - **`config-overrides.js` (via `react-app-rewired`) is required** for Monaco Editor + Node.js polyfills (webpack 5 dropped them). Do not `eject` and do not bypass the rewire.
 - **Web workers in `public/workers/` are not bundled** — they're served as static files. They cannot use ES `import`; use `importScripts()`.
 - **Token: never log `keycloak.token`, never put it in localStorage.** Pass it as the first arg to every `Backend.*` / `Kheops.*` method; the `@react-keycloak/web` provider keeps it fresh.
+- **Analysis setups own the outcome, labels and split.** The selected setup is in the URL (build every `/features` link with `buildFeaturesPath` from `utils/setups.js`); `selectedLabelCategory`, the split and the collections/models lists are derived from it. Drafts edit outcome/split via `PATCH /analysis-setups/:id`; locked setups are read-only (`DataSplitting` `locked` must never write). Old `/features/:albumID/...` and `/models/:albumID` URLs go through `FeaturesRedirect`. Backend timestamps are naive UTC: display them with `utils/dates.parseServerDate`.
 - **Exit prompt hook (`useExitPrompt`)** must be reset on unmount, otherwise the "Leave site?" warning sticks across page navigations.
 
 ## Backend ↔ frontend contract notes
 
 - `feature_collection.feature_ids` is a flat array; entries containing U+2011 are radiomics IDs, the rest are clinical-feature IDs — `<file_id>::<name>` for collections saved after the multi-CSV change, or bare names for legacy ones.
 - `Backend.*` methods take `token` first and throw on `response.error` / `response.message`. Catch and surface via `react-alert` (`alert.error(msg)`).
+- Collections and models belong to a setup: `saveCollectionNew` sends `setupID`, `trainModel` sends `setup-id` (labels/split come from the locked setup on the server), lists are filtered with `?setup_id=`. Requires backend ≥ 3.5.0.
 - Socket.IO events the frontend listens to: `extraction-status`, `feature-status`, `training-status` (constants in `config/constants.js`).
