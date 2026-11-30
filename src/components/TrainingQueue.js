@@ -1,142 +1,121 @@
 import React from 'react';
-import { Button, Table, Alert } from 'reactstrap';
+import { Button, Progress, Table } from 'reactstrap';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 
-const TrainingQueue = ({ 
-  collections, 
-  onTrainModel, 
-  isTraining, 
+import { parseServerDate } from '../utils/dates';
+
+// No import of utils/feature-utils or config/constants here: they pull in
+// csv-parse, keep this component light. Same values as MODEL_TYPES.SURVIVAL
+// and same display as formatMetric (3 decimals, mean (inf - sup)).
+const SURVIVAL = 'Survival';
+
+const formatValue = (value) =>
+  typeof value === 'number'
+    ? Math.min(Math.max(value, 0), 1).toFixed(3)
+    : value ?? '-';
+
+const formatMainMetric = (metric) =>
+  metric.mean !== undefined
+    ? `${formatValue(metric.mean)} (${formatValue(
+        metric.inf_value
+      )} - ${formatValue(metric.sup_value)})`
+    : formatValue(metric.value);
+
+// Main metric of a model: AUC for classification, c-index for survival.
+// Test metrics (bootstrap) when the model has a test set, else training (CV).
+const mainMetric = (model) => {
+  const metricName = model.type === SURVIVAL ? 'c-index' : 'auc';
+  const label = model.type === SURVIVAL ? 'c-index' : 'AUC';
+
+  const testMetric = model.test_metrics?.[metricName];
+  if (testMetric) return { label: `Test ${label}`, metric: testMetric };
+
+  const trainingMetric = model.training_metrics?.[metricName];
+  if (trainingMetric)
+    return { label: `Training ${label} (CV)`, metric: trainingMetric };
+
+  return null;
+};
+
+// Training progress and models already trained in this setup + collection
+// (`models` is already filtered by the parent, newest first)
+const TrainingQueue = ({
+  isTraining,
   trainingProgress,
   models = [],
-  featureExtractionID,
-  selectedLabelCategory,
   onNavigateToModels,
-  dataSplittingType,
-  patients
 }) => {
-  if (!collections || collections.length === 0) {
-    return (
-      <div className="text-center p-4">
-        <p>No collections available for training.</p>
-      </div>
-    );
-  }
-
-  
-
-  // Check if there's a model with the current outcome AND same train/test patient split
-  const hasMatchingModel = models && models.length > 0 && models.some(model => {
-    // Must match outcome
-    const outcomeMatch = model.label_category === selectedLabelCategory?.name;
-    if (!outcomeMatch) return false;
-    
-    // Must match data splitting type
-    const splittingTypeMatch = model.data_splitting_type === dataSplittingType;
-    if (!splittingTypeMatch) return false;
-    
-    // If using train/test split, must match the exact same patient IDs in train and test sets
-    if (dataSplittingType === 'traintest' && patients) {
-      const currentTrainingIds = patients.training || [];
-      const currentTestIds = patients.test || [];
-      const modelTrainingIds = model.training_patient_ids || [];
-      const modelTestIds = model.test_patient_ids || [];
-      
-      // Check if the sets are identical (same patients in same groups)
-      const trainingMatch = 
-        currentTrainingIds.length === modelTrainingIds.length &&
-        currentTrainingIds.every(id => modelTrainingIds.includes(id));
-      
-      const testMatch = 
-        currentTestIds.length === modelTestIds.length &&
-        currentTestIds.every(id => modelTestIds.includes(id));
-      
-      return trainingMatch && testMatch;
-    }
-    
-    // For full dataset, only outcome and splitting type matter
-    return true;
-  });
-
-
-  if (hasMatchingModel) {
-    return (
-      <div className="container-fluid px-0">
-        <div className="row justify-content-center">
-          <div className="col-12">
-            <Alert color="info" className="mt-4 d-flex justify-content-between align-items-center">
-              <div>
-                <FontAwesomeIcon icon="info-circle" className="me-2" />
-                 This model is trained. View details in the "Model Evaluation" tab.
-              </div>
-              <div className="d-flex">
-  {onNavigateToModels && (
-    <Button
-      color="primary"
-      size="sm"
-      onClick={onNavigateToModels}
-      className="mr-3"
-    >
-      Go to Model Evaluation
-    </Button>
-  )}
-  <Button
-    color="primary"
-    size="sm"
-    onClick={() => onTrainModel(collections[0])}
-    disabled={isTraining}
-  >
-    {isTraining ? 'Retraining...' : 'Train Again'}
-  </Button>
-</div>
-            </Alert>
-          </div>
-        </div>
-      </div>
-    );
-  }
+  const progressPercent =
+    Number.isFinite(trainingProgress) && trainingProgress > 0
+      ? Math.min(Math.floor(trainingProgress * 100), 100)
+      : null;
 
   return (
-    <Table striped responsive>
-      <thead>
-        <tr>
-          <th>Collection</th>
-          <th>Status</th>
-          <th>Action</th>
-        </tr>
-      </thead>
-      <tbody>
-        {collections.map((collection, index) => (
-          <tr key={collection.id || index}>
-            <td>{collection.name || `Collection ${index + 1}`}</td>
-            <td>
-              <span className="badge badge-secondary">
-                Ready for Training
-              </span>
-            </td>
-            <td>
-              <Button
-                color="primary"
-                size="sm"
-                onClick={() => onTrainModel(collection)}
-                disabled={isTraining}
-              >
-                {isTraining ? (
-                  <>
-                    <FontAwesomeIcon icon="spinner" spin className="mr-2" />
-                    Training...
-                  </>
-                ) : (
-                  <>
-                    <FontAwesomeIcon icon="play" className="mr-2" />
-                    Train Model
-                  </>
-                )}
-              </Button>
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </Table>
+    <div>
+      {isTraining && (
+        <div className="my-3">
+          <div className="mb-1">
+            <FontAwesomeIcon icon="spinner" spin /> A model is being trained
+            {progressPercent !== null && ` (${progressPercent}%)`}
+          </div>
+          <Progress
+            animated
+            value={progressPercent !== null ? progressPercent : 100}
+          />
+        </div>
+      )}
+      {models && models.length > 0 ? (
+        <>
+          <Table striped responsive size="sm">
+            <thead>
+              <tr>
+                <th>Model</th>
+                <th>Created</th>
+                <th>Algorithm</th>
+                <th>Main metric</th>
+              </tr>
+            </thead>
+            <tbody>
+              {models.map((model) => {
+                const metric = mainMetric(model);
+                return (
+                  <tr key={model.id}>
+                    <td>
+                      {model.name || model.model_name || `Model ${model.id}`}
+                    </td>
+                    <td>
+                      {model.created_at
+                        ? parseServerDate(model.created_at).toLocaleString()
+                        : '-'}
+                    </td>
+                    <td>{model.best_algorithm || '-'}</td>
+                    <td>
+                      {metric ? (
+                        <>
+                          <small className="text-muted">{metric.label}</small>{' '}
+                          {formatMainMetric(metric.metric)}
+                        </>
+                      ) : (
+                        '-'
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </Table>
+          {onNavigateToModels && (
+            <Button color="primary" size="sm" onClick={onNavigateToModels}>
+              See in Model Evaluation
+            </Button>
+          )}
+        </>
+      ) : (
+        <p className="text-muted">
+          No model has been trained yet in this setup and collection.
+        </p>
+      )}
+    </div>
   );
 };
 

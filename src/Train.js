@@ -16,6 +16,7 @@ import {
   CV_SPLITS,
 } from './config/constants';
 import TrainingQueue from './components/TrainingQueue';
+import SaveCollectionModal from './components/SaveCollectionModal';
 import SocketContext from './context/SocketContext';
 
 export const PATIENT_ID_FIELD = 'PatientID';
@@ -52,6 +53,10 @@ export default function Train({
   trainTestSplitType,
   patients,
   onNavigateToModels,
+  setup,
+  hasPendingChanges,
+  pendingFeatureIDs,
+  onCollectionSaved,
 }) {
   let { keycloak } = useKeycloak();
 
@@ -66,7 +71,9 @@ export default function Train({
 
   let [trainingError, setTrainingError] = useState(null);
 
-  let [showNewModel, setShowNewModel] = useState(false);
+  // Save-collection window: null (closed), 'save' (from the unsaved-selection
+  // warning) or 'intercept' (Train clicked with an unsaved selection)
+  let [saveCollectionMode, setSaveCollectionMode] = useState(null);
 
   let socket = useContext(SocketContext);
 
@@ -87,7 +94,6 @@ export default function Train({
         if (trainingStatus.complete) {
           reinitTraining();
           setModels([trainingStatus.model, ...models]);
-          setShowNewModel(false);
         } else {
           if (trainingStatus.failed) {
             reinitTraining();
@@ -131,32 +137,21 @@ export default function Train({
     else setCurrentAlgorithm(algorithm);
   };
 
-  // Handle model train click
-  const handleTrainModelClick = async () => {
+  // Train on the saved collection (or All features) of the setup: the
+  // outcome, labels and split are the setup's, resolved by the backend
+  const startTraining = async () => {
     setIsTraining(true);
     setTrainingError(null);
 
     try {
       let albumStudies = await Kheops.studies(keycloak.token, album.album_id);
 
-      // Turn labels into a tabular format for Melampus [ [PatientID,Outcome], ... ]
-      // or [ [PatientID,Time,Event], ... ]
-      let labels = transformLabelsToTabular(
-        outcomes,
-        selectedLabelCategory.label_type
-      );
-
       let { trainingID, nSteps } = await trainModel(
         featureExtractionID,
         collectionInfos ? collectionInfos.collection.id : null,
-        selectedLabelCategory.id,
+        setup.id,
         albumStudies,
         album,
-        labels,
-        dataSplittingType,
-        trainTestSplitType,
-        patients?.training ? patients.training : dataPoints,
-        patients?.test,
         metadataColumns[MODALITY_FIELD],
         metadataColumns[ROI_FIELD],
         keycloak.token
@@ -170,13 +165,33 @@ export default function Train({
     }
   };
 
-  const handleShowNewModelClick = () => {
-    setShowNewModel(true);
+  // Handle model train click: an unsaved feature selection is not trained on,
+  // offer to save it first
+  const handleTrainModelClick = async () => {
+    if (hasPendingChanges) {
+      setSaveCollectionMode('intercept');
+      return;
+    }
+
+    await startTraining();
   };
 
-  const handleBackToModelsClick = () => {
-    setShowNewModel(false);
+  const handleTrainSavedInsteadClick = async () => {
+    setSaveCollectionMode(null);
+    await startTraining();
   };
+
+  const toggleSaveCollectionModal = () => {
+    setSaveCollectionMode(null);
+  };
+
+  const handleCollectionSaved = (newCollection) => {
+    setSaveCollectionMode(null);
+    onCollectionSaved(newCollection);
+  };
+
+  const savedCollectionName =
+    collectionInfos?.collection?.name || 'All features';
 
   const computeElementsPerClass = (patients) => {
     if (!outcomes) return {};
@@ -290,15 +305,20 @@ export default function Train({
       ? currentPhase === TRAINING_PHASES.PENDING
         ? 'Training Pending'
         : currentPhase === TRAINING_PHASES.TRAINING
-          ? 'Training Model'
-          : currentPhase === TRAINING_PHASES.SAVING
-            ? 'Saving Model'
-            : 'Testing Model'
+        ? 'Training Model'
+        : currentPhase === TRAINING_PHASES.SAVING
+        ? 'Saving Model'
+        : 'Testing Model'
       : dataSplittingType === DATA_SPLITTING_TYPES.FULL_DATASET
-        ? 'Train Model'
-        : 'Train & Test Model';
+      ? 'Train Model'
+      : 'Train & Test Model';
 
-    if (nSteps > 0 && currentStep > 0 && currentPhase !== TRAINING_PHASES.PENDING && currentPhase !== TRAINING_PHASES.SAVING) {
+    if (
+      nSteps > 0 &&
+      currentStep > 0 &&
+      currentPhase !== TRAINING_PHASES.PENDING &&
+      currentPhase !== TRAINING_PHASES.SAVING
+    ) {
       buttonText += ` (${Math.min(
         Math.floor((currentStep / nSteps) * 100),
         100
@@ -311,7 +331,11 @@ export default function Train({
       <Button
         color="info"
         onClick={handleTrainModelClick}
-        disabled={isTraining || impossibleToTrain}
+        disabled={
+          isTraining ||
+          impossibleToTrain ||
+          unlabelledPatients?.length === dataPoints.length
+        }
       >
         <>
           {isTraining && (
@@ -325,18 +349,49 @@ export default function Train({
     );
   };
 
+  const splitSummary =
+    setup?.data_splitting_type === DATA_SPLITTING_TYPES.TRAIN_TEST_SPLIT
+      ? `Train/test split: ${setup.training_patients?.length ?? 0} training / ${
+          setup.test_patients?.length ?? 0
+        } test patients`
+      : 'Full dataset';
+
+  let header = () => (
+    <div className="mb-3">
+      <h2>
+        Train a <strong>{selectedLabelCategory.label_type}</strong> model in
+        setup <strong>"{setup?.name}"</strong>
+      </h2>
+      <div>
+        Outcome <strong>"{setup?.label_category}"</strong> &middot;{' '}
+        {splitSummary} &middot; Features{' '}
+        <strong>
+          {collectionInfos ? `"${savedCollectionName}"` : savedCollectionName}
+        </strong>
+      </div>
+    </div>
+  );
+
+  let pendingChangesWarning = () => (
+    <Alert color="warning" fade={false}>
+      <FontAwesomeIcon icon="exclamation-triangle" /> Your feature selection has
+      unsaved changes. The model will be trained on the saved{' '}
+      {collectionInfos ? 'collection' : 'features'}{' '}
+      <strong>"{savedCollectionName}"</strong>, not on the current selection.
+      <div className="mt-2">
+        <Button
+          color="primary"
+          size="sm"
+          onClick={() => setSaveCollectionMode('save')}
+        >
+          Save selection as new collection
+        </Button>
+      </div>
+    </Alert>
+  );
+
   let newModelForm = () => (
     <div>
-      <h2>
-        Train a new <strong>{selectedLabelCategory.label_type}</strong> model on
-        album "{album.name}"
-        {collectionInfos ? (
-          <span>
-            , collection <strong>"{collectionInfos.collection.name}"</strong>
-          </span>
-        ) : null}{' '}
-        using current outcome <strong>"{selectedLabelCategory.name}"</strong>
-      </h2>
       <h4>Model Parameters</h4>
       {selectedLabelCategory.label_type === MODEL_TYPES.CLASSIFICATION && (
         <>
@@ -525,6 +580,7 @@ export default function Train({
       {albumExtraction && (
         <>
           <h3>Train Model</h3>
+          {hasPendingChanges && pendingChangesWarning()}
           {trainingWarning()}
           {trainingButton()}
           {trainingError && (
@@ -722,18 +778,12 @@ export default function Train({
     <>
       {albumExtraction && (
         <>
-          <h3>Model Training Queue</h3>
+          <h3 className="mt-4">Model Training Queue</h3>
           <TrainingQueue
-            collections={[{ id: featureExtractionID, name: collectionInfos?.collection?.name || 'Current Collection' }]}
-            onTrainModel={handleShowNewModelClick}
             isTraining={isTraining}
-            trainingProgress={currentStep / nSteps}
+            trainingProgress={nSteps > 0 ? currentStep / nSteps : 0}
             models={models}
-            featureExtractionID={featureExtractionID}
-            selectedLabelCategory={selectedLabelCategory}
             onNavigateToModels={onNavigateToModels}
-            dataSplittingType={dataSplittingType}
-            patients={patients}
           />
         </>
       )}
@@ -745,12 +795,9 @@ export default function Train({
       <Alert color="info">
         You have not created any outcomes yet.
         <ol>
-          <li>
-            Go to the "Outcomes" tab and create a new outcome using the "Create
-            New Outcome" button
-          </li>
+          <li>Go to the "Setup" tab and create a new outcome for this setup</li>
           <li>Input or upload the patient labels for that outcome</li>
-          <li>Set an outcome as "current" by selecting it in the list</li>
+          <li>Lock the setup</li>
         </ol>
       </Alert>
     );
@@ -759,54 +806,46 @@ export default function Train({
   if (!selectedLabelCategory || dataPoints.length === 0) {
     return (
       <Alert color="info">
-        You have not selected a current outcome or no patient has an outcome
-        assigned. Go to the "Outcomes" tab and create or select an existing
-        outcome from the list and assign outcomes to the patients.
+        This setup has no outcome or no patient has an outcome assigned. Go to
+        the "Setup" tab to choose the setup's outcome and assign outcomes to the
+        patients.
       </Alert>
     );
   }
 
-  if (models.length === 0) {
-    return newModelForm();
-  } else {
-    if (showNewModel)
-      return (
-        <>
-          <div>
-            <Button color="primary" onClick={handleBackToModelsClick}>
-              <FontAwesomeIcon icon="arrow-left"></FontAwesomeIcon>{' '}
-              <span>Back to existing models</span>
-            </Button>
-          </div>
-          <p> </p>
-          {newModelForm()}
-        </>
-      );
-    else
-      return (
-        <>
-          <h2>
-            Existing models for album {album.name}{' '}
-            {collectionInfos ? (
-              <span>, collection "{collectionInfos.collection.name}"</span>
-            ) : null}
-          </h2>
-          <div>
-            <Button
-              color="primary"
-              onClick={handleShowNewModelClick}
-              disabled={unlabelledPatients?.length === dataPoints.length}
-            >
-              <FontAwesomeIcon icon="plus"></FontAwesomeIcon>{' '}
-              <span>
-                Train a new <strong>{selectedLabelCategory.label_type}</strong>{' '}
-                model using current outcome{' '}
-                <strong>"{selectedLabelCategory.name}"</strong>
-              </span>
-            </Button>
-          </div>
-          {modelsList}
-        </>
-      );
-  }
+  return (
+    <>
+      {header()}
+      {newModelForm()}
+      {modelsList}
+      <SaveCollectionModal
+        isOpen={saveCollectionMode !== null}
+        toggle={toggleSaveCollectionModal}
+        featureIDs={pendingFeatureIDs}
+        featureExtractionID={featureExtractionID}
+        setupID={setup?.id}
+        onSaved={handleCollectionSaved}
+        extraContent={
+          saveCollectionMode === 'intercept' && (
+            <>
+              <p>
+                Your feature selection is not saved. Save it as a new collection
+                to train on it.
+              </p>
+              <p>
+                <Button
+                  color="secondary"
+                  outline
+                  onClick={handleTrainSavedInsteadClick}
+                >
+                  Train on '{savedCollectionName}' instead
+                </Button>
+              </p>
+              <hr />
+            </>
+          )
+        }
+      />
+    </>
+  );
 }

@@ -2,10 +2,6 @@ import { pythonBackendBaseURL } from './config';
 
 import { downloadFile, rawRequest, request } from './common';
 import { parseFeatureDetailsResponse } from '../utils/multipart-parser';
-import {
-  DATA_SPLITTING_TYPES,
-  TRAIN_TEST_SPLIT_TYPES,
-} from '../config/constants';
 
 const baseEndpoint = `${pythonBackendBaseURL}`;
 
@@ -26,7 +22,14 @@ const endpoints = {
   clinicalFeaturesDefinitions: `${baseEndpoint}/clinical-features-definitions`,
   clinicalFeaturesFiles: `${baseEndpoint}/clinical-features-files`,
   fdr: `${baseEndpoint}/fdr`,
+  analysisSetups: `${baseEndpoint}/analysis-setups`,
 };
+
+// Optional `?setup_id=` filter of the setup-scoped GET endpoints
+const withSetupID = (url, setupID) =>
+  setupID === null || setupID === undefined
+    ? url
+    : `${url}?setup_id=${encodeURIComponent(setupID)}`;
 
 class Backend {
   async extractions(token, albumID) {
@@ -49,9 +52,12 @@ class Backend {
     }
   }
 
-  async extractionSummary(token, extractionID) {
+  async extractionSummary(token, extractionID, setupID) {
     try {
-      const url = `${endpoints.extractions}/${extractionID}/summary`;
+      const url = withSetupID(
+        `${endpoints.extractions}/${extractionID}/summary`,
+        setupID
+      );
       return await request(url, { token: token });
     } catch (err) {
       throw err; // Just throw it for now
@@ -85,9 +91,12 @@ class Backend {
     }
   }
 
-  async extractionFeatureDetails(token, extractionID) {
+  async extractionFeatureDetails(token, extractionID, setupID) {
     try {
-      const url = `${endpoints.extractions}/${extractionID}/feature-details`;
+      const url = withSetupID(
+        `${endpoints.extractions}/${extractionID}/feature-details`,
+        setupID
+      );
 
       let response = await rawRequest(url, {
         token: token,
@@ -340,10 +349,10 @@ class Backend {
     }
   }
 
-  async models(token, albumID) {
+  async models(token, albumID, setupID) {
     try {
       let url;
-      if (albumID) url = `${endpoints.models}/${albumID}`;
+      if (albumID) url = withSetupID(`${endpoints.models}/${albumID}`, setupID);
       else url = `${endpoints.models}`;
 
       return await request(url, { token: token });
@@ -461,33 +470,24 @@ class Backend {
   async trainModel(
     token,
     extractionID,
-    collection,
-    labelCategoryID,
+    collectionID,
+    setupID,
     studies,
     album,
-    labels,
-    dataSplittingType,
-    trainTestSplitType,
-    trainingPatients,
-    testPatients,
     usedModalities,
     usedROIs
   ) {
+    // Outcome, labels and split come from the (locked) setup on the server
     try {
       const url = `${endpoints.models}/${album.album_id}`;
       return await request(url, {
         method: 'POST',
         data: {
           'extraction-id': extractionID,
-          'collection-id': collection,
-          'label-category-id': labelCategoryID,
+          'collection-id': collectionID,
+          'setup-id': setupID,
           studies: studies,
           album: album,
-          labels: labels,
-          'data-splitting-type': dataSplittingType,
-          'train-test-split-type': trainTestSplitType,
-          'training-patients': trainingPatients,
-          'test-patients': testPatients || null,
           modalities: usedModalities,
           rois: usedROIs,
         },
@@ -661,32 +661,17 @@ class Backend {
   async saveCollectionNew(
     token,
     featureExtractionID,
+    setupID,
     name,
-    featureIDs,
-    dataSplittingType,
-    trainTestSplitType,
-    trainingPatients,
-    testPatients
+    featureIDs
   ) {
+    // The split is the setup's: nothing about it is sent
     try {
       const url = `${endpoints.collections}/new`;
 
-      let body = {
-        featureExtractionID: featureExtractionID,
-        name: name,
-        featureIDs: featureIDs,
-        dataSplittingType: dataSplittingType,
-        trainTestSplitType:
-          dataSplittingType === DATA_SPLITTING_TYPES.TRAIN_TEST_SPLIT
-            ? trainTestSplitType
-            : TRAIN_TEST_SPLIT_TYPES.AUTO,
-        trainingPatients: trainingPatients,
-        testPatients: testPatients,
-      };
-
       return await request(url, {
         method: 'POST',
-        data: body,
+        data: { featureExtractionID, setupID, name, featureIDs },
         token: token,
       });
     } catch (err) {
@@ -717,9 +702,12 @@ class Backend {
     }
   }
 
-  async collectionsByExtraction(token, featureExtractionID) {
+  async collectionsByExtraction(token, featureExtractionID, setupID) {
     try {
-      const url = `${endpoints.collections}/extraction/${featureExtractionID}`;
+      const url = withSetupID(
+        `${endpoints.collections}/extraction/${featureExtractionID}`,
+        setupID
+      );
 
       return await request(url, {
         token: token,
@@ -797,7 +785,8 @@ class Backend {
     labelCategoryID,
     labels,
     trainingPatients,
-    FDR_THRESHOLDS_LIST
+    FDR_THRESHOLDS_LIST,
+    setupID
   ) {
     try {
       const url = `${endpoints.fdr}/simpleFDR`;
@@ -815,13 +804,93 @@ class Backend {
           labels: [...labels],
           training_patients: trainingPatients,
           fdr_threshold_list: FDR_THRESHOLDS_LIST,
+          setup_id: setupID,
         },
       });
     } catch (err) {
       throw err;
     }
   }
-}
 
+  // Analysis setups (outcome + labels + split of one extraction)
+  async setupsByAlbum(token, albumID) {
+    return await request(`${endpoints.analysisSetups}/album/${albumID}`, {
+      token,
+    });
+  }
+
+  async setupsByExtraction(token, extractionID) {
+    return await request(
+      `${endpoints.analysisSetups}/extraction/${extractionID}`,
+      { token }
+    );
+  }
+
+  async createSetup(token, extractionID, name, labelCategoryID) {
+    return await request(
+      `${endpoints.analysisSetups}/extraction/${extractionID}`,
+      {
+        method: 'POST',
+        data: { name, label_category_id: labelCategoryID },
+        token,
+      }
+    );
+  }
+
+  async setup(token, setupID) {
+    return await request(`${endpoints.analysisSetups}/${setupID}`, { token });
+  }
+
+  async updateSetup(token, setupID, fields) {
+    return await request(`${endpoints.analysisSetups}/${setupID}`, {
+      method: 'PATCH',
+      data: fields,
+      token,
+    });
+  }
+
+  // Resolves to the locked setup + removed_unlabelled_patients; a 400 carries
+  // the validation errors in error.details
+  async lockSetup(token, setupID) {
+    return await request(`${endpoints.analysisSetups}/${setupID}/lock`, {
+      method: 'POST',
+      token,
+    });
+  }
+
+  async copySetup(
+    token,
+    setupID,
+    targetExtractionID,
+    { name, includeCollections } = {}
+  ) {
+    const data = {
+      feature_extraction_id: targetExtractionID,
+      include_collections: !!includeCollections,
+    };
+    if (typeof name === 'string' && name !== '') data.name = name;
+
+    return await request(`${endpoints.analysisSetups}/${setupID}/copy`, {
+      method: 'POST',
+      data,
+      token,
+    });
+  }
+
+  async deleteSetup(token, setupID) {
+    return await request(`${endpoints.analysisSetups}/${setupID}`, {
+      method: 'DELETE',
+      token,
+    });
+  }
+
+  async copyCollection(token, collectionID, setupID) {
+    return await request(`${endpoints.collections}/${collectionID}/copy`, {
+      method: 'POST',
+      data: { setup_id: setupID },
+      token,
+    });
+  }
+}
 const backendInstance = new Backend();
 export default backendInstance;

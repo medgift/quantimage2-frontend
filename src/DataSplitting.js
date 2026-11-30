@@ -24,8 +24,9 @@ export default function DataSplitting({
   selectedLabelCategory,
   outcomes,
   patients,
-  updateExtractionOrCollection,
+  updateSetup,
   transferPatients,
+  locked = false,
 }) {
   const handleSplitTypeChange = async (e) => {
     await updateTrainTestSplitType(e.target.id);
@@ -47,22 +48,22 @@ export default function DataSplitting({
   const savePatients = useCallback(async () => {
     const computedPatients = computePatients();
     console.log('Saving Patients', computedPatients);
-    await updateExtractionOrCollection({
+    await updateSetup({
       [PATIENT_FIELDS.TRAINING]: computedPatients.training,
       [PATIENT_FIELDS.TEST]: computedPatients.test,
     });
-  }, [updateExtractionOrCollection, computePatients]);
+  }, [updateSetup, computePatients]);
 
   const resetPatients = useCallback(async () => {
     console.log('Resetting Patients');
-    await updateExtractionOrCollection({
+    await updateSetup({
       [PATIENT_FIELDS.TRAINING]: null,
       [PATIENT_FIELDS.TEST]: null,
     });
     setNbTrainingPatients(
       Math.round(dataPoints.length * DATA_SPLITTING_DEFAULT_TRAINING_SPLIT)
     );
-  }, [updateExtractionOrCollection, setNbTrainingPatients, dataPoints]);
+  }, [updateSetup, setNbTrainingPatients, dataPoints]);
 
   // Initialize training & test patients as required
   useEffect(() => {
@@ -79,6 +80,9 @@ export default function DataSplitting({
       if (patients && patients.training !== null) await resetPatients();
     }
 
+    // A locked setup's split is final: never write it
+    if (locked) return;
+
     if (dataSplittingType !== DATA_SPLITTING_TYPES.FULL_DATASET) {
       initPatients();
     } else {
@@ -90,6 +94,7 @@ export default function DataSplitting({
     patients,
     dataSplittingType,
     selectedLabelCategory,
+    locked,
   ]);
 
   // Update patients when outcomes change
@@ -99,6 +104,7 @@ export default function DataSplitting({
     }
 
     if (
+      !locked &&
       dataSplittingType !== DATA_SPLITTING_TYPES.FULL_DATASET &&
       !_.isEqual(outcomes, prevOutcomes) &&
       prevOutcomes !== undefined
@@ -106,7 +112,7 @@ export default function DataSplitting({
       console.log('Outcomes have changed, recomputing patients');
       updatePatients();
     }
-  }, [dataSplittingType, outcomes, prevOutcomes, savePatients]);
+  }, [dataSplittingType, outcomes, prevOutcomes, savePatients, locked]);
 
   if (!selectedLabelCategory || dataPoints.length === 0)
     return (
@@ -134,6 +140,7 @@ export default function DataSplitting({
                   dataSplittingType !== DATA_SPLITTING_TYPES.FULL_DATASET
                 }
                 onChange={handleDataSplitChange}
+                disabled={locked}
               />{' '}
               Split the dataset into training & test sets
             </Label>
@@ -159,6 +166,7 @@ export default function DataSplitting({
                   dataSplittingType === DATA_SPLITTING_TYPES.FULL_DATASET
                 }
                 onChange={handleDataSplitChange}
+                disabled={locked}
               />{' '}
               Explore entire dataset/collection ({dataPoints.length} patients)
             </Label>
@@ -185,6 +193,7 @@ export default function DataSplitting({
                 type="radio"
                 checked={trainTestSplitType === TRAIN_TEST_SPLIT_TYPES.AUTO}
                 onChange={handleSplitTypeChange}
+                disabled={locked}
               />
               <Label check for={TRAIN_TEST_SPLIT_TYPES.AUTO}>
                 Automatic randomized split
@@ -196,6 +205,7 @@ export default function DataSplitting({
                 type="radio"
                 checked={trainTestSplitType === TRAIN_TEST_SPLIT_TYPES.MANUAL}
                 onChange={handleSplitTypeChange}
+                disabled={locked}
               />
               <Label check for={TRAIN_TEST_SPLIT_TYPES.MANUAL}>
                 Manual split
@@ -214,6 +224,7 @@ export default function DataSplitting({
                 onChange={handleNbTrainingPatientsChange}
                 onMouseUp={savePatients}
                 onKeyUp={savePatients}
+                disabled={locked}
                 min={1}
                 max={dataPoints.length - 1}
               />
@@ -259,6 +270,7 @@ export default function DataSplitting({
                     setSelectedTrainingPatients([]);
                   }}
                   style={{ minWidth: 270 }}
+                  disabled={locked}
                 >
                   {`Transfer ${selectedTrainingPatients.length} patients to Test >>`}
                 </Button>
@@ -275,6 +287,7 @@ export default function DataSplitting({
                     setSelectedTestPatients([]);
                   }}
                   style={{ minWidth: 270 }}
+                  disabled={locked}
                 >
                   {`<< Transfer ${selectedTestPatients.length} patients to Training`}
                 </Button>

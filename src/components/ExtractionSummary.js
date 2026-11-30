@@ -478,6 +478,7 @@ export default function ExtractionSummary({
   createdAt,
   isCollection,
   featureIDs,
+  setupID,
 }) {
   const { keycloak } = useKeycloak();
 
@@ -495,10 +496,15 @@ export default function ExtractionSummary({
       setSummary(null);
       setError(null);
       try {
-        const result = await Backend.extractionSummary(
-          tokenRef.current,
-          extractionID
-        );
+        // With a setup, the dataset part reports the setup's split
+        const result =
+          setupID === undefined || setupID === null
+            ? await Backend.extractionSummary(tokenRef.current, extractionID)
+            : await Backend.extractionSummary(
+                tokenRef.current,
+                extractionID,
+                setupID
+              );
         if (!cancelled) setSummary(result);
       } catch (err) {
         if (!cancelled) setError(err.message);
@@ -510,7 +516,7 @@ export default function ExtractionSummary({
     return () => {
       cancelled = true;
     };
-  }, [extractionID]);
+  }, [extractionID, setupID]);
 
   // In a collection, the features come from the collection, not the extraction
   const features = useMemo(() => {

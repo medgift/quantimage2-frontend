@@ -19,7 +19,7 @@ import HighchartsBoost from 'highcharts/modules/boost';
 import HighchartsPatternFills from 'highcharts/modules/pattern-fill';
 import _ from 'lodash';
 import FilterTree from './components/FilterTree';
-import { Alert, Button, Form, FormGroup, Input, Label } from 'reactstrap';
+import { Alert, Button } from 'reactstrap';
 import { groupFeatures } from './utils/feature-naming';
 import {
   FEATURE_ID_SEPARATOR,
@@ -40,6 +40,8 @@ import {
   FEATURE_CATEGORY_ALIASES,
 } from './utils/feature-mapping';
 import MyModal from './components/MyModal';
+import SaveCollectionModal from './components/SaveCollectionModal';
+import { buildFeaturesPath } from './utils/setups';
 import {
   CLASSIFICATION_OUTCOMES,
   MODEL_TYPES,
@@ -122,9 +124,11 @@ export default function Visualisation({
   patients,
   featureExtractionID,
   setCollections,
-  updateExtractionOrCollection,
+  updateCollection,
   hasPendingChanges,
   setHasPendingChanges,
+  setPendingFeatureIDs,
+  setup,
   clinicalFeaturesDefinitions,
   clinicalFeatureFiles,
   clinicalFeaturesError,
@@ -135,7 +139,7 @@ export default function Visualisation({
   // ...removed feature definition modal logic...
 
   // Route
-  const { albumID, collectionID } = useParams();
+  const { albumID, setupID, collectionID } = useParams();
 
   // Keycloak
   const { keycloak } = useKeycloak();
@@ -236,8 +240,6 @@ export default function Visualisation({
 
   // Collection creation/edition
   const [isCollectionModalOpen, setIsCollectionModalOpen] = useState(false);
-  const [isCollectionSaving, setIsCollectionSaving] = useState(false);
-  const [newCollectionName, setNewCollectionName] = useState('');
   const [isCollectionUpdating, setIsCollectionUpdating] = useState(false);
 
   // Test Patients Modal
@@ -823,6 +825,16 @@ export default function Visualisation({
     );
   }, [leafItems, selected]);
 
+  // Report pending changes together with the pending selection (lifted to
+  // Features.js so Model Training can offer to save it)
+  const reportPending = useCallback(
+    (pending) => {
+      setHasPendingChanges(pending);
+      setPendingFeatureIDs(pending ? [...selectedFeatureIDs] : null);
+    },
+    [setHasPendingChanges, setPendingFeatureIDs, selectedFeatureIDs]
+  );
+
   // Pending changes: in a collection, the selection differs from what was
   // saved; otherwise, not every selectable feature is selected. The saved IDs
   // are compared as the tree opened them: without repeated clinical copies or
@@ -834,19 +846,17 @@ export default function Visualisation({
       const savedSelectable = new Set(
         savedFeatureIDs.filter((id) => selectable.has(id))
       );
-      setHasPendingChanges(
+      reportPending(
         !_.isEqual([...savedSelectable].sort(), [...selectedFeatureIDs].sort())
       );
     } else {
-      setHasPendingChanges(
-        selectableFeatureIDs.length !== selectedFeatureIDs.size
-      );
+      reportPending(selectableFeatureIDs.length !== selectedFeatureIDs.size);
     }
   }, [
     savedFeatureIDs,
     selectableFeatureIDs,
     selectedFeatureIDs,
-    setHasPendingChanges,
+    reportPending,
   ]);
 
   // Calculate features to keep based on selections
@@ -1246,7 +1256,8 @@ export default function Visualisation({
           selectedLabelCategory.id,
           labels,
           finalTrainingPatients,
-          FDR_THRESHOLDS_LIST
+          FDR_THRESHOLDS_LIST,
+          setup?.id
         );
 
         if (requestID !== fdrRequestRef.current) return;
@@ -1280,6 +1291,7 @@ export default function Visualisation({
     albumID,
     outcomes,
     finalTrainingPatients,
+    setup?.id,
   ]);
 
   // This component stays mounted when the outcome, its labels, the training
@@ -1389,7 +1401,7 @@ export default function Visualisation({
       'features'
     );
     setIsCollectionUpdating(true);
-    await updateExtractionOrCollection({
+    await updateCollection({
       feature_ids: [...selectedFeatureIDs],
     });
     setIsCollectionUpdating(false);
@@ -1399,34 +1411,26 @@ export default function Visualisation({
     clearFdr({ allowRerun: false });
   };
 
-  const handleSaveCollectionClick = async () => {
-    setIsCollectionSaving(true);
-    console.log('saving collection...');
-    let newCollection = await Backend.saveCollectionNew(
-      keycloak.token,
-      featureExtractionID,
-      newCollectionName,
-      [...selectedFeatureIDs],
-      dataSplittingType,
-      trainTestSplitType,
-      patients?.training,
-      patients?.test
-    );
-    toggleCollectionModal();
-    setIsCollectionSaving(false);
+  const handleCollectionSaved = (newCollection) => {
+    setIsCollectionModalOpen(false);
 
     setCollections((c) => [...c, newCollection]);
 
     setHasPendingChanges(false);
+    setPendingFeatureIDs(null);
 
     navigate(
-      `/features/${albumID}/collection/${newCollection.collection.id}/visualize`
+      buildFeaturesPath({
+        albumID,
+        setupID: setup?.id ?? setupID,
+        collectionID: newCollection.collection.id,
+        tab: 'visualize',
+      })
     );
   };
 
   const toggleCollectionModal = () => {
     setIsCollectionModalOpen((o) => !o);
-    setNewCollectionName('');
   };
 
   // A history entry whose selection came from the FDR run that counts as done.
@@ -1571,9 +1575,12 @@ export default function Visualisation({
                             style={{ padding: 0, fontSize: '12px' }}
                             onClick={() =>
                               navigate(
-                                collectionID
-                                  ? `/features/${albumID}/collection/${collectionID}/clinical-features`
-                                  : `/features/${albumID}/clinical-features`
+                                buildFeaturesPath({
+                                  albumID,
+                                  setupID: setup?.id ?? setupID,
+                                  collectionID,
+                                  tab: 'clinical-features',
+                                })
                               )
                             }
                           >
@@ -2094,46 +2101,14 @@ export default function Visualisation({
           </tr>
         </tbody>
       </table>
-      <MyModal
+      <SaveCollectionModal
         isOpen={isCollectionModalOpen}
         toggle={toggleCollectionModal}
-        title={
-          <span>
-            Create new collection for Album <strong>{album}</strong>
-          </span>
-        }
-      >
-        <p>
-          The collection contains{' '}
-          <strong>{selectedFeatureIDs ? selectedFeatureIDs.size : '?'}</strong>{' '}
-          different features (combining modalities, ROIs & feature types)
-        </p>
-        <Form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            await handleSaveCollectionClick();
-          }}
-        >
-          <FormGroup>
-            <Label for="exampleEmail">New Collection Name</Label>
-            <Input
-              type="text"
-              name="collectionName"
-              id="collectionName"
-              placeholder="New collection name..."
-              value={newCollectionName}
-              onChange={(e) => setNewCollectionName(e.target.value)}
-            />
-          </FormGroup>
-          <Button
-            color="primary"
-            onClick={handleSaveCollectionClick}
-            disabled={newCollectionName === '' || isCollectionSaving}
-          >
-            {isCollectionSaving ? 'Saving Collection...' : 'Save Collection'}
-          </Button>
-        </Form>
-      </MyModal>
+        featureIDs={selectedFeatureIDs ? [...selectedFeatureIDs] : []}
+        featureExtractionID={featureExtractionID}
+        setupID={setup?.id ?? setupID}
+        onSaved={handleCollectionSaved}
+      />
     </div>
   );
 }

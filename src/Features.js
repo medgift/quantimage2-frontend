@@ -51,7 +51,6 @@ import ModelOverview from './ModelOverview';
 import {
   CLASSIFICATION_OUTCOMES,
   DATA_SPLITTING_DEFAULT_TRAINING_SPLIT,
-  DATA_SPLITTING_TYPES,
   MODEL_TYPES,
   PATIENT_FIELDS,
   SURVIVAL_OUTCOMES,
@@ -61,6 +60,21 @@ import DataSplitting from './DataSplitting';
 import ExtractionSummary from './components/ExtractionSummary';
 import { UnlabelledPatientsTitle } from './components/UnlabelledPatientsTitle';
 import useExitPrompt from './utils/useExitPrompt';
+import SetupSelection from './components/SetupSelection';
+import SetupPanel from './components/SetupPanel';
+import NewSetupModal from './components/NewSetupModal';
+import CopySetupModal from './components/CopySetupModal';
+import CopyCollectionModal from './components/CopyCollectionModal';
+import {
+  buildFeaturesPath,
+  defaultSetup,
+  isDraft,
+  isUnassigned,
+} from './utils/setups';
+
+// Tabs available before a setup is locked / in the Unassigned setup
+const DRAFT_TABS = ['overview', 'table', 'setup', 'clinical-features'];
+const UNASSIGNED_TABS = ['overview', 'table'];
 
 function Features() {
   const { keycloak } = useKeycloak();
@@ -80,8 +94,12 @@ function Features() {
     [keycloak.idTokenParsed]
   );
 
-  // Get params from the URL
-  const { albumID, collectionID, tab } = useParams();
+  // Get params from the URL (no setupID: the "no setup yet" page)
+  const { albumID, setupID, collectionID, tab: tabParam } = useParams();
+  const tab = setupID ? tabParam : 'setup';
+  // Read where only the current tab is needed, without re-running effects
+  const tabRef = useRef(tab);
+  tabRef.current = tab;
 
   // Album & extraction
   const [album, setAlbum] = useState(null);
@@ -94,13 +112,24 @@ function Features() {
   const [collections, setCollections] = useState(null);
   const [activeCollectionName, setActiveCollectionName] = useState('');
 
+  // Analysis setups of the latest extraction (the selected one is in the URL)
+  const [setups, setSetups] = useState(null);
+  const [isNewSetupOpen, setIsNewSetupOpen] = useState(false);
+  const [copySetupState, setCopySetupState] = useState({
+    isOpen: false,
+    source: null,
+  });
+  const [collectionToCopy, setCollectionToCopy] = useState(null);
+
   // Outcomes management
   const [labelCategories, setLabelCategories] = useState(null);
-  const [selectedLabelCategory, setSelectedLabelCategory] = useState(null);
 
   // Models management
   const [models, setModels] = useState([]);
   const [allModels, setAllModels] = useState([]); // For ModelOverview tab
+  // Collection / model counts first loaded for the setup, to keep the setup
+  // JSON's n_collections / n_models up to date with what is created since
+  const [loadedCounts, setLoadedCounts] = useState({});
 
   // Training/Test split
   const [nbTrainingPatients, setNbTrainingPatients] = useState(null);
@@ -113,8 +142,9 @@ function Features() {
   const [isDeletingCollection, setIsDeletingCollection] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
 
-  // Pending Changes
+  // Pending Changes (unsaved feature selection of the Visualisation tab)
   const [hasPendingChanges, setHasPendingChanges] = useState(false);
+  const [pendingFeatureIDs, setPendingFeatureIDs] = useState(null);
 
   // Clinical Features
   let [clinicalFeatureFiles, setClinicalFeatureFiles] = useState(null);
@@ -135,7 +165,10 @@ function Features() {
       return {};
 
     return clinicalFeaturesDefinitions.reduce((acc, curr) => {
-      const key = makeClinicalFeatureId(curr.clinical_feature_file_id, curr.name);
+      const key = makeClinicalFeatureId(
+        curr.clinical_feature_file_id,
+        curr.name
+      );
       acc[key] = curr;
       return acc;
     }, {});
@@ -155,10 +188,39 @@ function Features() {
     setShowExitPrompt(hasPendingChanges);
   }, [setShowExitPrompt, hasPendingChanges]);
 
+  const currentSetup = useMemo(
+    () =>
+      setups && setupID ? setups.find((s) => s.id === +setupID) || null : null,
+    [setups, setupID]
+  );
+
+  // The outcome is the setup's
+  const selectedLabelCategory = useMemo(
+    () =>
+      currentSetup && labelCategories
+        ? labelCategories.find(
+            (c) => c.id === currentSetup.label_category_id
+          ) || null
+        : null,
+    [currentSetup, labelCategories]
+  );
+
+  const setupIsDraft = isDraft(currentSetup);
+  const setupIsUnassigned = isUnassigned(currentSetup);
+
+  // Why a tab is not available (null when it is)
+  const tabBlockedReason = (targetTab) => {
+    if (!currentSetup)
+      return targetTab === 'setup' ? null : 'Create or copy a setup first';
+    if (setupIsUnassigned && !UNASSIGNED_TABS.includes(targetTab))
+      return 'Not available in the Unassigned setup: copy its collections to a locked setup';
+    if (setupIsDraft && !DRAFT_TABS.includes(targetTab))
+      return 'Lock the setup first';
+    return null;
+  };
+
   // Get current collection
   const currentCollection = useMemo(() => {
-    console.log(collections, collectionID);
-
     return collections && collectionID
       ? collections.find((c) => c.collection.id === +collectionID)
       : null;
@@ -333,36 +395,86 @@ function Features() {
     getAlbum();
   }, [albumID, keycloak.token]);
 
-  // Get collections
+  // Collections known locally for the setup (e.g. just saved, not yet listed
+  // by a refetch), read by the effect below without re-running it
+  const localCollectionsRef = useRef({ setupID: null, collections: [] });
+  useEffect(() => {
+    localCollectionsRef.current = { setupID, collections: collections || [] };
+  });
+
+  // Get the setup's collections
   useEffect(() => {
     async function getCollections() {
       const collections = await Backend.collectionsByExtraction(
         keycloak.token,
-        featureExtractionID
+        featureExtractionID,
+        setupID
       );
 
       // Get more details for current collection
-      let collectionDetails;
-      if (collectionID) {
-        collectionDetails = await Backend.collectionDetails(
-          keycloak.token,
-          collectionID
-        );
-      }
-
       let finalCollections = [...collections];
-
-      if (collectionDetails) {
-        let collectionToReplaceIndex = finalCollections.findIndex(
+      if (collectionID) {
+        const index = finalCollections.findIndex(
           (c) => c.collection.id === +collectionID
         );
-        finalCollections.splice(collectionToReplaceIndex, 1, collectionDetails);
+        const local = localCollectionsRef.current;
+        const localCollection =
+          local.setupID === setupID
+            ? local.collections.find((c) => c.collection.id === +collectionID)
+            : undefined;
+        let belongsToSetup = index !== -1 || localCollection !== undefined;
+        try {
+          const collectionDetails = await Backend.collectionDetails(
+            keycloak.token,
+            collectionID
+          );
+          const detailsSetupID = collectionDetails?.collection?.setup_id;
+          if (detailsSetupID !== undefined && detailsSetupID !== +setupID)
+            belongsToSetup = false;
+
+          if (!belongsToSetup)
+            alertRef.current.error(
+              `Collection ${collectionID} is not part of this setup`
+            );
+          else if (collectionDetails && index !== -1)
+            finalCollections.splice(index, 1, collectionDetails);
+          else if (index === -1)
+            finalCollections.push(collectionDetails || localCollection);
+        } catch (err) {
+          belongsToSetup = false;
+          alertRef.current.error(err.message);
+        }
+
+        // Deleted or from another setup: show the setup's "All features"
+        if (!belongsToSetup)
+          navigate(
+            buildFeaturesPath({ albumID, setupID, tab: tabRef.current }),
+            { replace: true }
+          );
       }
 
       setCollections(finalCollections);
+      setLoadedCounts((counts) =>
+        counts.collectionsSetupID === setupID
+          ? counts
+          : {
+              ...counts,
+              collectionsSetupID: setupID,
+              collections: finalCollections.length,
+            }
+      );
     }
-    if (featureExtractionID) getCollections();
-  }, [featureExtractionID, collectionID, keycloak.token]);
+    if (featureExtractionID && setupID)
+      getCollections().catch((err) => alertRef.current.error(err.message));
+    else if (featureExtractionID) setCollections([]);
+  }, [
+    featureExtractionID,
+    setupID,
+    collectionID,
+    keycloak.token,
+    albumID,
+    navigate,
+  ]);
 
   // Fetch label categories
   useEffect(() => {
@@ -375,19 +487,6 @@ function Features() {
     }
 
     if (albumID) fetchLabelCategories();
-  }, [albumID, keycloak.token]);
-
-  // Get active outcome
-  useEffect(() => {
-    async function fetchCurrentOutcomeID() {
-      let currentOutcome = await Backend.getCurrentOutcome(
-        keycloak.token,
-        albumID
-      );
-
-      if (currentOutcome) setSelectedLabelCategory(currentOutcome);
-    }
-    if (albumID) fetchCurrentOutcomeID();
   }, [albumID, keycloak.token]);
 
   // Set active collection name
@@ -414,6 +513,66 @@ function Features() {
     getExtraction();
   }, [albumID, keycloak.token]);
 
+  // Get the extraction's setups
+  useEffect(() => {
+    if (!featureExtractionID) return;
+
+    Backend.setupsByExtraction(keycloak.token, featureExtractionID)
+      .then(setSetups)
+      .catch((err) => {
+        setSetups([]);
+        alertRef.current.error(err.message);
+      });
+  }, [featureExtractionID, keycloak.token]);
+
+  // A setup that isn't one of this extraction's (deleted, other user, older
+  // extraction): go to the default setup instead
+  useEffect(() => {
+    if (setups && setupID && !currentSetup) {
+      alertRef.current.error(`Analysis setup ${setupID} not found`);
+      const fallback = defaultSetup(setups, featureExtractionID);
+      navigate(
+        buildFeaturesPath({ albumID, setupID: fallback ? fallback.id : null }),
+        { replace: true }
+      );
+    }
+  }, [setups, setupID, currentSetup, featureExtractionID, albumID, navigate]);
+
+  // A tab the setup doesn't offer (e.g. Train on a draft): show an allowed one
+  useEffect(() => {
+    if (!currentSetup || !tab) return;
+
+    const allowed = setupIsUnassigned
+      ? UNASSIGNED_TABS
+      : setupIsDraft
+      ? DRAFT_TABS
+      : null;
+    if (allowed && !allowed.includes(tab))
+      navigate(
+        buildFeaturesPath({
+          albumID,
+          setupID: currentSetup.id,
+          collectionID,
+          tab: setupIsUnassigned ? 'overview' : 'setup',
+        }),
+        { replace: true }
+      );
+  }, [
+    currentSetup,
+    setupIsDraft,
+    setupIsUnassigned,
+    tab,
+    albumID,
+    collectionID,
+    navigate,
+  ]);
+
+  // The unsaved selection belongs to the setup it was made in
+  useEffect(() => {
+    setHasPendingChanges(false);
+    setPendingFeatureIDs(null);
+  }, [setupID]);
+
   // Get features
   useEffect(() => {
     async function getFeatures() {
@@ -422,15 +581,17 @@ function Features() {
       let { featuresChart, featuresTabular } =
         await Backend.extractionFeatureDetails(
           keycloak.token,
-          featureExtractionID
+          featureExtractionID,
+          setupID
         );
 
       setFeaturesTabular(featuresTabular);
       setFeaturesChart(featuresChart);
     }
 
-    if (featureExtractionID) getFeatures();
-  }, [featureExtractionID, collectionID, keycloak.token]);
+    if (featureExtractionID)
+      getFeatures().catch((err) => alertRef.current.error(err.message));
+  }, [featureExtractionID, setupID, collectionID, keycloak.token]);
 
   // Get clinical features
   useEffect(() => {
@@ -491,41 +652,47 @@ function Features() {
   // Get models
   // Define getModels outside so it can be called from multiple places
   const getModels = React.useCallback(async () => {
-    let models = await Backend.models(keycloak.token, albumID);
+    if (!setupID) {
+      setAllModels([]);
+      setModels([]);
+      return;
+    }
 
-    // Keep only models of the latest feature extraction
-    let filteredModels = models.filter(
-      (m) => m.feature_extraction_id === featureExtractionID
-    );
+    // Models of the setup (all its collections)
+    let filteredModels = await Backend.models(keycloak.token, albumID, setupID);
 
     // Store all models for ModelOverview
     let allSortedModels = filteredModels.sort(
       (m1, m2) => new Date(m2.created_at) - new Date(m1.created_at)
     );
     setAllModels(allSortedModels);
+    setLoadedCounts((counts) =>
+      counts.modelsSetupID === setupID
+        ? counts
+        : { ...counts, modelsSetupID: setupID, models: allSortedModels.length }
+    );
 
     // Filter out models that are not for this collection / original feature set
     filteredModels = collectionID
-      ? filteredModels.filter(
-          (m) => m.feature_collection_id === +collectionID
-        )
+      ? filteredModels.filter((m) => m.feature_collection_id === +collectionID)
       : filteredModels.filter((m) => m.feature_collection_id === null);
 
     let sortedModels = filteredModels.sort(
       (m1, m2) => new Date(m2.created_at) - new Date(m1.created_at)
     );
     setModels(sortedModels);
-  }, [keycloak.token, albumID, collectionID, featureExtractionID]);
+  }, [keycloak.token, albumID, collectionID, setupID]);
 
   // Fetch models on mount and when dependencies change
   useEffect(() => {
-    if (albumID && featureExtractionID) getModels();
+    if (albumID && featureExtractionID)
+      getModels().catch((err) => alertRef.current.error(err.message));
   }, [getModels, albumID, featureExtractionID]);
 
   // Refresh models when switching to the "All Models" tab
   useEffect(() => {
     if (tab === 'models' && albumID && featureExtractionID) {
-      getModels();
+      getModels().catch((err) => alertRef.current.error(err.message));
     }
   }, [tab, albumID, featureExtractionID, getModels]);
 
@@ -533,6 +700,7 @@ function Features() {
   const getTabClassName = (targetTab) => {
     return classnames({
       active: tab === targetTab,
+      disabled: tabBlockedReason(targetTab) !== null,
       'text-danger': unlabelledPatients?.length > 0 && dataPoints.length === 0,
       'text-warning': unlabelledPatients?.length > 0 && dataPoints.length > 0,
     });
@@ -555,12 +723,10 @@ function Features() {
 
   // Toggle active
   const toggle = (newTab) => {
-    if (newTab !== tab) {
-      if (!collectionID) navigate(`/features/${albumID}/${newTab}`);
-      else
-        navigate(
-          `/features/${albumID}/collection/${collectionID}/${newTab}`
-        );
+    if (newTab !== tab && tabBlockedReason(newTab) === null) {
+      navigate(
+        buildFeaturesPath({ albumID, setupID, collectionID, tab: newTab })
+      );
     }
   };
 
@@ -598,12 +764,10 @@ function Features() {
       return;
     }
 
-    if (!collectionID && featureExtraction) {
-      trainingPatients = featureExtraction.training_patients;
-      testPatients = featureExtraction.test_patients;
-    } else if (collectionID && currentCollection) {
-      trainingPatients = currentCollection.collection.training_patients;
-      testPatients = currentCollection.collection.test_patients;
+    // The split is the setup's (collections share it)
+    if (currentSetup) {
+      trainingPatients = currentSetup.training_patients;
+      testPatients = currentSetup.test_patients;
     }
 
     if (trainingPatients === null || trainingPatients === undefined) {
@@ -615,13 +779,7 @@ function Features() {
       setPatients({ training: trainingPatients, test: testPatients });
       setNbTrainingPatients(trainingPatients.length);
     }
-  }, [
-    featureExtraction,
-    collectionID,
-    currentCollection,
-    collections,
-    dataPoints,
-  ]);
+  }, [currentSetup, dataPoints]);
 
   // Handle download features click
   const handleDownloadFeaturesClick = async (e) => {
@@ -657,7 +815,7 @@ function Features() {
     e.preventDefault();
     setIsSavingCollectionName(true);
 
-    await updateExtractionOrCollection({ name: activeCollectionName });
+    await updateCollection({ name: activeCollectionName });
 
     setIsSavingCollectionName(false);
   };
@@ -666,8 +824,14 @@ function Features() {
   const handleDeleteCollectionClick = async (e) => {
     e.preventDefault();
     setIsDeletingCollection(true);
-    await Backend.deleteCollection(keycloak.token, collectionID);
-    setIsDeletingCollection(false);
+    try {
+      await Backend.deleteCollection(keycloak.token, collectionID);
+    } catch (err) {
+      alert.error(err.message);
+      return;
+    } finally {
+      setIsDeletingCollection(false);
+    }
 
     // Remove deleted collection and redirect to original feature set
     setCollections((c) => {
@@ -681,7 +845,7 @@ function Features() {
       return collections;
     });
 
-    navigate(`/features/${albumID}/overview`);
+    navigate(buildFeaturesPath({ albumID, setupID, tab: 'overview' }));
   };
 
   // Feature IDs (modality‑ROI‑feature) shown in the Overview, as in the
@@ -694,31 +858,24 @@ function Features() {
     return Array.from(new Set(featuresChart.map((f) => f.FeatureID)));
   }, [collectionID, currentCollection, featuresChart]);
 
-  // Data splitting type based on current extraction/collection
-  const dataSplittingType =
-    collectionID && currentCollection
-      ? currentCollection.collection.data_splitting_type
-      : featureExtraction
-      ? featureExtraction.data_splitting_type
-      : null;
+  // Data splitting of the setup
+  const dataSplittingType = currentSetup
+    ? currentSetup.data_splitting_type
+    : null;
 
   const updateDataSplittingType = async (newDataSplittingType) => {
-    await updateExtractionOrCollection({
+    await updateSetupFields({
       data_splitting_type: newDataSplittingType,
       train_test_split_type: TRAIN_TEST_SPLIT_TYPES.AUTO,
     });
   };
 
-  // Define train/test splitting type based on extraction or collection
-  const trainTestSplitType =
-    collectionID && currentCollection
-      ? currentCollection.collection.train_test_split_type
-      : featureExtraction
-      ? featureExtraction.train_test_split_type
-      : null;
+  const trainTestSplitType = currentSetup
+    ? currentSetup.train_test_split_type
+    : null;
 
   const updateTrainTestSplitType = async (newTrainTestSplitType) => {
-    await updateExtractionOrCollection({
+    await updateSetupFields({
       train_test_split_type: newTrainTestSplitType,
     });
   };
@@ -747,15 +904,36 @@ function Features() {
       console.log('Invalid source for patient transfer');
     }
 
-    await updateExtractionOrCollection({
+    await updateSetupFields({
       [PATIENT_FIELDS.TRAINING]: newTrainingPatients,
       [PATIENT_FIELDS.TEST]: newTestPatients,
     });
   };
 
-  // Update fields in collection or extraction
-  const updateExtractionOrCollection = async (fields) => {
-    if (collectionID && currentCollection) {
+  // Replace a setup in the list (after an update / lock)
+  const replaceSetup = useCallback((updated) => {
+    setSetups((all) => all.map((s) => (s.id === updated.id ? updated : s)));
+  }, []);
+
+  // Update the draft setup (outcome, split); errors are shown, not thrown
+  const updateSetupFields = useCallback(
+    async (fields) => {
+      if (!currentSetup) return;
+      try {
+        replaceSetup(
+          await Backend.updateSetup(keycloak.token, currentSetup.id, fields)
+        );
+      } catch (err) {
+        alertRef.current.error(err.message);
+      }
+    },
+    [currentSetup, keycloak.token, replaceSetup]
+  );
+
+  // Update the current collection (name, features)
+  const updateCollection = async (fields) => {
+    if (!collectionID || !currentCollection) return;
+    try {
       let updatedCollection = await Backend.updateCollection(
         keycloak.token,
         collectionID,
@@ -772,48 +950,162 @@ function Features() {
 
         return collections;
       });
-    } else {
-      let updatedExtraction = await Backend.updateExtraction(
-        keycloak.token,
-        featureExtractionID,
-        fields
-      );
-
-      setFeatureExtraction((extraction) => ({
-        ...extraction,
-        ...updatedExtraction,
-      }));
+    } catch (err) {
+      alert.error(err.message);
     }
   };
 
-  const percentageTraining =
-    nbTrainingPatients && dataPoints
-      ? Math.round((nbTrainingPatients / dataPoints.length) * 100)
-      : 0;
+  // A locked setup also locks its outcome's labels: refresh them
+  const handleSetupChange = async (updated) => {
+    replaceSetup(updated);
+    try {
+      setLabelCategories(
+        await Backend.labelCategories(keycloak.token, albumID)
+      );
+    } catch (err) {
+      alert.error(err.message);
+    }
+  };
 
-  const percentageTest = 100 - percentageTraining;
+  const openSetup = (setup) => {
+    navigate(
+      buildFeaturesPath({
+        albumID,
+        setupID: setup.id,
+        tab: isDraft(setup) ? 'setup' : 'overview',
+      })
+    );
+  };
+
+  const handleSetupCreated = (setup) => {
+    setIsNewSetupOpen(false);
+    setSetups((all) => [...(all || []), setup]);
+    openSetup(setup);
+  };
+
+  const addSetup = (setup) => setSetups((all) => [...(all || []), setup]);
+
+  const handleSetupCopied = ({ setup }) => {
+    setCopySetupState({ isOpen: false, source: null });
+    openSetup(setup);
+  };
+
+  const handleSetupDeleted = (deleted) => {
+    const remaining = setups.filter((s) => s.id !== deleted.id);
+    setSetups(remaining);
+    const fallback = defaultSetup(remaining, featureExtractionID);
+    navigate(
+      fallback
+        ? buildFeaturesPath({
+            albumID,
+            setupID: fallback.id,
+            tab: isDraft(fallback) ? 'setup' : 'overview',
+          })
+        : buildFeaturesPath({ albumID, setupID: null })
+    );
+  };
+
+  // Saved from the Train tab: train on it from its own Train tab
+  const handleCollectionSavedFromTrain = (newCollection) => {
+    setCollections((c) => [...c, newCollection]);
+    setHasPendingChanges(false);
+    setPendingFeatureIDs(null);
+    navigate(
+      buildFeaturesPath({
+        albumID,
+        setupID,
+        collectionID: newCollection.collection.id,
+        tab: 'train',
+      })
+    );
+  };
+
+  // The setup JSON's collection / model counts, plus those created or deleted
+  // since they were first loaded
+  const panelSetup = useMemo(() => {
+    if (!currentSetup) return null;
+
+    const delta = (loadedSetupID, loaded, current) =>
+      loadedSetupID === setupID && current !== null ? current - loaded : 0;
+
+    return {
+      ...currentSetup,
+      n_collections:
+        currentSetup.n_collections +
+        delta(
+          loadedCounts.collectionsSetupID,
+          loadedCounts.collections,
+          collections ? collections.length : null
+        ),
+      n_models:
+        currentSetup.n_models +
+        delta(
+          loadedCounts.modelsSetupID,
+          loadedCounts.models,
+          allModels.length
+        ),
+    };
+  }, [currentSetup, collections, allModels, loadedCounts, setupID]);
+
+  // Label counts per class (Outcome) or event (Event) over the setup's split
+  const labelCounts = useMemo(() => {
+    if (!currentSetup || !selectedLabelCategory) return {};
+
+    const splitPatients = new Set([
+      ...(currentSetup.training_patients || []),
+      ...(currentSetup.test_patients || []),
+    ]);
+    const column =
+      selectedLabelCategory.label_type === MODEL_TYPES.CLASSIFICATION
+        ? 'Outcome'
+        : 'Event';
+
+    return selectedLabelCategory.labels
+      .filter((l) => splitPatients.has(l.patient_id))
+      .reduce((counts, l) => {
+        const value = l.label_content[column];
+        if (value !== undefined && value !== '')
+          counts[value] = (counts[value] || 0) + 1;
+        return counts;
+      }, {});
+  }, [currentSetup, selectedLabelCategory]);
 
   return (
     <>
       <h2>Feature Explorer</h2>
-      {!isLoading && album && collections !== null ? (
+      {!isLoading && album && collections !== null && setups !== null ? (
         <div style={{ textAlign: 'center' }}>
           {/*featuresTabular.length > 0 && (*/}
           <div className="features-wrapper">
             <div className="collections-list">
-              <CollectionSelection
-                albumID={album.album_id}
-                album={album.name}
-                collections={collections}
-                collectionID={collectionID}
+              <SetupSelection
+                albumID={albumID}
+                setups={setups}
+                currentSetupID={setupID}
+                onNewSetup={() => setIsNewSetupOpen(true)}
+                onCopySetup={() =>
+                  setCopySetupState({ isOpen: true, source: null })
+                }
               />
+              {currentSetup && (
+                <CollectionSelection
+                  setupName={
+                    setupIsUnassigned ? 'Unassigned' : currentSetup.name
+                  }
+                  collections={collections}
+                  onCopyCollection={setCollectionToCopy}
+                />
+              )}
             </div>
             <div className="feature-tabs">
               {/* First Row of Tabs */}
               <Nav tabs className="tabs-row-first">
-                <NavItem>
+                <NavItem title={tabBlockedReason('overview') || undefined}>
                   <NavLink
-                    className={classnames({ active: tab === 'overview' })}
+                    className={classnames({
+                      active: tab === 'overview',
+                      disabled: tabBlockedReason('overview') !== null,
+                    })}
                     onClick={() => {
                       toggle('overview');
                     }}
@@ -821,9 +1113,12 @@ function Features() {
                     Overview
                   </NavLink>
                 </NavItem>
-                <NavItem>
+                <NavItem title={tabBlockedReason('table') || undefined}>
                   <NavLink
-                    className={classnames({ active: tab === 'table' })}
+                    className={classnames({
+                      active: tab === 'table',
+                      disabled: tabBlockedReason('table') !== null,
+                    })}
                     onClick={() => {
                       toggle('table');
                     }}
@@ -831,45 +1126,25 @@ function Features() {
                     Feature Table
                   </NavLink>
                 </NavItem>
-                <NavItem>
+                <NavItem title={tabBlockedReason('setup') || undefined}>
                   <NavLink
-                    className={getTabClassName('outcome')}
+                    className={getTabClassName('setup')}
                     onClick={() => {
-                      toggle('outcome');
+                      toggle('setup');
                     }}
                   >
                     {getTabSymbol()}
-                    Outcomes
-                    {selectedLabelCategory &&
-                      ` (Current - ${selectedLabelCategory.name})`}
+                    Setup
+                    {currentSetup &&
+                      !setupIsUnassigned &&
+                      ` (${currentSetup.name}${
+                        setupIsDraft ? ' - Draft' : ''
+                      })`}
                   </NavLink>
                 </NavItem>
-                <NavItem>
-                  <NavLink
-                    className={getTabClassName('split')}
-                    onClick={() => {
-                      toggle('split');
-                    }}
-                  >
-                    {getTabSymbol()}
-                    Data Splitting{' '}
-                    {isSavingLabels ? (
-                      '(Updating...)'
-                    ) : (
-                      <>
-                        (Current -{' '}
-                        {!selectedLabelCategory || dataPoints.length === 0
-                          ? 'None'
-                          : dataSplittingType ===
-                            DATA_SPLITTING_TYPES.FULL_DATASET
-                          ? 'Full'
-                          : `Training/Test Split ${percentageTraining}%/${percentageTest}%`}
-                        )
-                      </>
-                    )}
-                  </NavLink>
-                </NavItem>
-                <NavItem>
+                <NavItem
+                  title={tabBlockedReason('clinical-features') || undefined}
+                >
                   <NavLink
                     className={getTabClassName('clinical-features')}
                     onClick={() => {
@@ -881,10 +1156,10 @@ function Features() {
                   </NavLink>
                 </NavItem>
               </Nav>
-              
+
               {/* Second Row of Tabs - Highlighted */}
               <Nav tabs className="tabs-row-second">
-                <NavItem>
+                <NavItem title={tabBlockedReason('visualize') || undefined}>
                   <NavLink
                     className={getTabClassName('visualize')}
                     onClick={() => {
@@ -901,7 +1176,7 @@ function Features() {
                     )}
                   </NavLink>
                 </NavItem>
-                <NavItem>
+                <NavItem title={tabBlockedReason('train') || undefined}>
                   <NavLink
                     className={getTabClassName('train')}
                     onClick={() => {
@@ -910,10 +1185,9 @@ function Features() {
                   >
                     {getTabSymbol()}
                     Model Training{' '}
-                    
                   </NavLink>
                 </NavItem>
-                <NavItem>
+                <NavItem title={tabBlockedReason('models') || undefined}>
                   <NavLink
                     className={getTabClassName('models')}
                     onClick={() => {
@@ -922,11 +1196,10 @@ function Features() {
                   >
                     {getTabSymbol()}
                     Model Evaluation / Comparison{' '}
-                    
                   </NavLink>
                 </NavItem>
               </Nav>
-              
+
               <TabContent activeTab={tab} className="p-3">
                 <TabPane tabId="overview">
                   <div className="collection-overview">
@@ -993,6 +1266,7 @@ function Features() {
                         }
                         isCollection={!!collectionID}
                         featureIDs={overviewFeatureIDs}
+                        setupID={currentSetup ? currentSetup.id : undefined}
                         dataSplittingType={dataSplittingType}
                         trainTestSplitType={trainTestSplitType}
                       />
@@ -1054,64 +1328,86 @@ function Features() {
                     </div>
                   )}
                 </TabPane>
-                <TabPane tabId="outcome">
-                  {tab === 'outcome' && dataPoints ? (
-                    <>
-                      <UnlabelledPatientsTitle
-                        dataPoints={dataPoints}
-                        unlabelledPatients={unlabelledPatients}
-                      />
-                      <Outcomes
-                        albumID={albumID}
-                        featureExtractionID={featureExtractionID}
-                        isSavingLabels={isSavingLabels}
-                        setIsSavingLabels={setIsSavingLabels}
-                        dataPoints={allPatients}
-                        outcomes={outcomes}
-                        selectedLabelCategory={selectedLabelCategory}
-                        setSelectedLabelCategory={setSelectedLabelCategory}
-                        labelCategories={labelCategories}
-                        setLabelCategories={setLabelCategories}
-                        setFeaturesChart={setFeaturesChart}
-                        updateExtractionOrCollection={
-                          updateExtractionOrCollection
-                        }
-                        setNbTrainingPatients={setNbTrainingPatients}
-                      />
-                    </>
-                  ) : (
-                    <span>Loading...</span>
+                <TabPane tabId="setup">
+                  {tab === 'setup' && (
+                    <SetupPanel
+                      setup={panelSetup}
+                      labelCounts={labelCounts}
+                      draftContent={
+                        dataPoints && labelCategories ? (
+                          <>
+                            <UnlabelledPatientsTitle
+                              dataPoints={dataPoints}
+                              unlabelledPatients={unlabelledPatients}
+                            />
+                            <Outcomes
+                              albumID={albumID}
+                              featureExtractionID={featureExtractionID}
+                              isSavingLabels={isSavingLabels}
+                              setIsSavingLabels={setIsSavingLabels}
+                              dataPoints={allPatients}
+                              outcomes={outcomes}
+                              selectedLabelCategory={selectedLabelCategory}
+                              labelCategories={labelCategories}
+                              setLabelCategories={setLabelCategories}
+                              setFeaturesChart={setFeaturesChart}
+                              updateSetup={updateSetupFields}
+                              labelsLocked={!!selectedLabelCategory?.locked_at}
+                            />
+                            <hr />
+                            <DataSplitting
+                              dataSplittingType={dataSplittingType}
+                              updateDataSplittingType={updateDataSplittingType}
+                              trainTestSplitType={trainTestSplitType}
+                              updateTrainTestSplitType={
+                                updateTrainTestSplitType
+                              }
+                              nbTrainingPatients={nbTrainingPatients}
+                              setNbTrainingPatients={setNbTrainingPatients}
+                              patients={patients}
+                              computePatients={computePatients}
+                              transferPatients={transferPatients}
+                              dataPoints={dataPoints}
+                              selectedLabelCategory={selectedLabelCategory}
+                              outcomes={outcomes}
+                              updateSetup={updateSetupFields}
+                              locked={!setupIsDraft}
+                            />
+                          </>
+                        ) : (
+                          <span>Loading...</span>
+                        )
+                      }
+                      onSetupChange={handleSetupChange}
+                      onSetupDeleted={handleSetupDeleted}
+                      onCopyInPlace={(setup) =>
+                        setCopySetupState({ isOpen: true, source: setup })
+                      }
+                    />
                   )}
-                </TabPane>
-                <TabPane tabId="split">
-                  {dataPoints && (
-                    <>
-                      <UnlabelledPatientsTitle
-                        dataPoints={dataPoints}
-                        unlabelledPatients={unlabelledPatients}
-                      />
-                      <DataSplitting
-                        dataSplittingType={dataSplittingType}
-                        updateDataSplittingType={updateDataSplittingType}
-                        trainTestSplitType={trainTestSplitType}
-                        updateTrainTestSplitType={updateTrainTestSplitType}
-                        nbTrainingPatients={nbTrainingPatients}
-                        setNbTrainingPatients={setNbTrainingPatients}
-                        patients={patients}
-                        computePatients={computePatients}
-                        transferPatients={transferPatients}
-                        dataPoints={dataPoints}
-                        selectedLabelCategory={selectedLabelCategory}
-                        outcomes={outcomes}
-                        updateExtractionOrCollection={
-                          updateExtractionOrCollection
+                  {!currentSetup && (
+                    <div className="mt-3">
+                      <Button
+                        color="primary"
+                        className="mr-2"
+                        onClick={() => setIsNewSetupOpen(true)}
+                      >
+                        New setup
+                      </Button>
+                      <Button
+                        color="secondary"
+                        onClick={() =>
+                          setCopySetupState({ isOpen: true, source: null })
                         }
-                      />
-                    </>
+                      >
+                        Copy setup…
+                      </Button>
+                    </div>
                   )}
                 </TabPane>
                 <TabPane tabId="visualize">
-                  {dataPoints ? (
+                  {currentSetup &&
+                  tabBlockedReason('visualize') ? null : dataPoints ? (
                     !isSavingLabels ? (
                       <>
                         <UnlabelledPatientsTitle
@@ -1119,6 +1415,9 @@ function Features() {
                           unlabelledPatients={unlabelledPatients}
                         />
                         <Visualisation
+                          key={setupID}
+                          setup={currentSetup}
+                          setPendingFeatureIDs={setPendingFeatureIDs}
                           isAlternativeUser={isAlternativeUser}
                           clinicalFeaturesError={clinicalFeaturesError}
                           active={tab === 'visualize'}
@@ -1138,9 +1437,7 @@ function Features() {
                           featureExtractionID={featureExtractionID}
                           setCollections={setCollections}
                           album={album.name}
-                          updateExtractionOrCollection={
-                            updateExtractionOrCollection
-                          }
+                          updateCollection={updateCollection}
                           unlabelledPatients={unlabelledPatients}
                           hasPendingChanges={hasPendingChanges}
                           setHasPendingChanges={setHasPendingChanges}
@@ -1161,7 +1458,7 @@ function Features() {
                   )}
                 </TabPane>
                 <TabPane tabId="train">
-                  {tab === 'train' && dataPoints ? (
+                  {tab === 'train' && dataPoints && currentSetup ? (
                     !isSavingLabels ? (
                       <>
                         <UnlabelledPatientsTitle
@@ -1189,6 +1486,10 @@ function Features() {
                           trainTestSplitType={trainTestSplitType}
                           patients={patients}
                           onNavigateToModels={() => toggle('models')}
+                          setup={currentSetup}
+                          hasPendingChanges={hasPendingChanges}
+                          pendingFeatureIDs={pendingFeatureIDs}
+                          onCollectionSaved={handleCollectionSavedFromTrain}
                         />
                       </>
                     ) : (
@@ -1233,11 +1534,12 @@ function Features() {
                   )}
                 </TabPane>
                 <TabPane tabId="models">
-                  {tab === 'models' ? (
-                    <ModelOverview 
-                      albums={[album]} 
+                  {tab === 'models' && currentSetup ? (
+                    <ModelOverview
+                      albums={[album]}
                       showBackButton={false}
                       initialModels={allModels}
+                      setup={currentSetup}
                     />
                   ) : (
                     <span>Loading...</span>
@@ -1253,7 +1555,32 @@ function Features() {
           <Spinner />
         </div>
       )}
-      
+      <NewSetupModal
+        isOpen={isNewSetupOpen}
+        toggle={() => setIsNewSetupOpen((open) => !open)}
+        albumID={albumID}
+        extractionID={featureExtractionID}
+        labelCategories={labelCategories}
+        setLabelCategories={setLabelCategories}
+        onCreated={handleSetupCreated}
+      />
+      <CopySetupModal
+        isOpen={copySetupState.isOpen}
+        toggle={() => setCopySetupState({ isOpen: false, source: null })}
+        albumID={albumID}
+        extractionID={featureExtractionID}
+        sourceSetup={copySetupState.source}
+        onSetupCreated={addSetup}
+        onCopied={handleSetupCopied}
+      />
+      <CopyCollectionModal
+        isOpen={collectionToCopy !== null}
+        toggle={() => setCollectionToCopy(null)}
+        albumID={albumID}
+        collection={collectionToCopy}
+        setups={setups}
+        currentSetupID={setupID}
+      />
     </>
   );
 }

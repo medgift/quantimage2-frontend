@@ -1,0 +1,298 @@
+import React, { useState } from 'react';
+import { Alert, Button, Collapse, Table } from 'reactstrap';
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
+import { useKeycloak } from '@react-keycloak/web';
+import { useAlert } from 'react-alert';
+
+import Backend from '../services/backend';
+import MyModal from './MyModal';
+import { isDraft, isUnassigned, SETUP_KINDS } from '../utils/setups';
+import { DATA_SPLITTING_TYPES } from '../config/constants';
+import { parseServerDate } from '../utils/dates';
+
+// The Setup tab: draft editors (outcome, labels, split) + Lock, or the
+// read-only summary of a locked/legacy setup
+export default function SetupPanel({
+  setup,
+  labelCounts,
+  draftContent,
+  onSetupChange,
+  onSetupDeleted,
+  onCopyInPlace,
+}) {
+  const { keycloak } = useKeycloak();
+  const alert = useAlert();
+
+  const [isLockModalOpen, setIsLockModalOpen] = useState(false);
+  const [isLocking, setIsLocking] = useState(false);
+  const [lockErrors, setLockErrors] = useState(null);
+  const [lockMessage, setLockMessage] = useState(null);
+
+  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+
+  if (!setup)
+    return (
+      <Alert color="info">
+        No analysis setup yet. Create one with <strong>New setup</strong> (an
+        outcome + its labels + a data split), or copy one from another
+        extraction with <strong>Copy setup…</strong>.
+      </Alert>
+    );
+
+  const draft = isDraft(setup);
+  const unassigned = isUnassigned(setup);
+
+  const toggleLockModal = () => {
+    setIsLockModalOpen((open) => !open);
+    setLockErrors(null);
+  };
+
+  const handleLockConfirm = async () => {
+    setIsLocking(true);
+    setLockErrors(null);
+    try {
+      const locked = await Backend.lockSetup(keycloak.token, setup.id);
+      setIsLockModalOpen(false);
+      setLockMessage(
+        locked.removed_unlabelled_patients > 0
+          ? {
+              setupID: setup.id,
+              text: `${locked.removed_unlabelled_patients} patients without a complete label were removed from the split`,
+            }
+          : null
+      );
+      onSetupChange(locked);
+    } catch (err) {
+      if (err.details && err.details.length > 0) setLockErrors(err.details);
+      else alert.error(err.message);
+    } finally {
+      setIsLocking(false);
+    }
+  };
+
+  const handleDeleteConfirm = async () => {
+    setIsDeleting(true);
+    try {
+      await Backend.deleteSetup(keycloak.token, setup.id);
+      setIsDeleteModalOpen(false);
+      onSetupDeleted(setup);
+    } catch (err) {
+      alert.error(err.message);
+    } finally {
+      setIsDeleting(false);
+    }
+  };
+
+  return (
+    <div className="setup-panel">
+      <h3>
+        {setup.name} {draft && <small className="text-muted">(draft)</small>}
+      </h3>
+
+      {setup.kind === SETUP_KINDS.LEGACY && (
+        <Alert color="secondary">
+          Created from data before setups existed.
+          {setup.mixed_splits && (
+            <>
+              {' '}
+              Models in it were trained on different splits: comparing them
+              mixes different test sets.
+            </>
+          )}
+        </Alert>
+      )}
+
+      {/* Only for the setup that was locked (the panel is reused across setups) */}
+      {lockMessage && lockMessage.setupID === setup.id && (
+        <Alert color="warning">{lockMessage.text}</Alert>
+      )}
+
+      {unassigned && (
+        <Alert color="info">
+          Collections and models from before setups that couldn't be matched to
+          an outcome and split. Copy collections from here to a locked setup to
+          train on them.
+        </Alert>
+      )}
+
+      {draft && (
+        <>
+          <Alert color="info">
+            This setup is a <strong>draft</strong>: choose its outcome, labels
+            and data split, then lock it to create collections and train models.
+          </Alert>
+          {draftContent}
+        </>
+      )}
+
+      {!draft && !unassigned && (
+        <SetupSummary
+          setup={setup}
+          labelCounts={labelCounts}
+          onCopyInPlace={onCopyInPlace}
+        />
+      )}
+
+      {!unassigned && (
+        <div className="d-flex justify-content-center mt-4">
+          {draft && (
+            <Button color="success" className="mr-2" onClick={toggleLockModal}>
+              Lock setup
+            </Button>
+          )}
+          <Button
+            color="danger"
+            outline
+            onClick={() => setIsDeleteModalOpen(true)}
+          >
+            Delete setup
+          </Button>
+        </div>
+      )}
+
+      <MyModal
+        isOpen={isLockModalOpen}
+        toggle={toggleLockModal}
+        title={<span>Lock setup "{setup.name}"</span>}
+      >
+        <p>
+          Once locked, the outcome's labels and the data split of this setup
+          become <strong>final</strong>: they can't be edited any more (the
+          outcome's labels stay locked as long as a locked setup uses them).
+          Patients whose label is incomplete are dropped from the split.
+          Collections and models are created inside the locked setup.
+        </p>
+        {lockErrors && (
+          <Alert color="danger" className="text-left">
+            The setup can't be locked:
+            <ul className="mb-0">
+              {lockErrors.map((detail) => (
+                <li key={detail}>{detail}</li>
+              ))}
+            </ul>
+          </Alert>
+        )}
+        <Button color="secondary" className="mr-2" onClick={toggleLockModal}>
+          Cancel
+        </Button>
+        <Button
+          color="success"
+          onClick={handleLockConfirm}
+          disabled={isLocking}
+        >
+          {isLocking ? 'Locking...' : 'Lock'}
+        </Button>
+      </MyModal>
+
+      <MyModal
+        isOpen={isDeleteModalOpen}
+        toggle={() => setIsDeleteModalOpen((open) => !open)}
+        title={<span>Delete setup "{setup.name}"</span>}
+      >
+        <p>
+          This deletes the setup with its {setup.n_collections} collections and{' '}
+          {setup.n_models} models. It can't be undone.
+        </p>
+        <Button
+          color="secondary"
+          className="mr-2"
+          onClick={() => setIsDeleteModalOpen(false)}
+        >
+          Cancel
+        </Button>
+        <Button
+          color="danger"
+          onClick={handleDeleteConfirm}
+          disabled={isDeleting}
+        >
+          {isDeleting ? 'Deleting...' : 'Delete'}
+        </Button>
+      </MyModal>
+    </div>
+  );
+}
+
+// Read-only summary of a locked (or legacy) setup
+export function SetupSummary({ setup, labelCounts, onCopyInPlace }) {
+  const [showPatients, setShowPatients] = useState(false);
+
+  const fullDataset =
+    setup.data_splitting_type === DATA_SPLITTING_TYPES.FULL_DATASET;
+  const training = setup.training_patients || [];
+  const test = setup.test_patients || [];
+
+  return (
+    <div className="setup-summary">
+      <Table className="narrow-table m-auto" style={{ maxWidth: 600 }}>
+        <tbody>
+          <tr>
+            <th>Outcome</th>
+            <td>
+              {setup.label_category || 'None'}
+              {setup.label_type && (
+                <small className="text-muted"> ({setup.label_type})</small>
+              )}
+            </td>
+          </tr>
+          <tr>
+            <th>Labels</th>
+            <td>
+              {labelCounts && Object.keys(labelCounts).length > 0
+                ? Object.entries(labelCounts).map(([label, count]) => (
+                    <div key={label}>{`${label}: ${count}`}</div>
+                  ))
+                : '-'}
+            </td>
+          </tr>
+          <tr>
+            <th>Data split</th>
+            <td>
+              <div>{fullDataset ? 'Full dataset' : 'Train/test split'}</div>
+              <div>{`Training patients: ${training.length}`}</div>
+              {!fullDataset && <div>{`Test patients: ${test.length}`}</div>}
+            </td>
+          </tr>
+          {setup.locked_at && (
+            <tr>
+              <th>
+                <FontAwesomeIcon icon="lock" /> Locked
+              </th>
+              <td>{parseServerDate(setup.locked_at).toLocaleString()}</td>
+            </tr>
+          )}
+        </tbody>
+      </Table>
+
+      <Button
+        color="link"
+        onClick={() => setShowPatients((show) => !show)}
+        aria-expanded={showPatients}
+      >
+        {showPatients ? 'Hide patient IDs' : 'Show patient IDs'}
+      </Button>
+      <Collapse isOpen={showPatients}>
+        {showPatients && (
+          <div className="d-flex justify-content-center">
+            <div className="mr-5">
+              <strong>Training</strong>
+              <div>{training.join(', ')}</div>
+            </div>
+            {!fullDataset && (
+              <div>
+                <strong>Test</strong>
+                <div>{test.join(', ')}</div>
+              </div>
+            )}
+          </div>
+        )}
+      </Collapse>
+
+      <div className="mt-3">
+        <Button color="primary" onClick={() => onCopyInPlace(setup)}>
+          New setup from this one
+        </Button>
+      </div>
+    </div>
+  );
+}
