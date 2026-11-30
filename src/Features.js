@@ -157,7 +157,9 @@ function Features() {
   // Pending Changes (unsaved feature selection of the Visualisation tab)
   const [hasPendingChanges, setHasPendingChanges] = useState(false);
   // The selection itself is kept in a ref: Visualisation updates it on every
-  // click, and only the Train tab (mounted after a tab switch) reads it
+  // click, and only the Train tab reads it. Train is rendered only while
+  // tab === 'train' (Visualisation can't change the selection then), and a
+  // tab switch re-renders this page, so Train always gets the latest one.
   const pendingFeatureIDsRef = useRef(null);
   const setPendingFeatureIDs = useCallback((featureIDs) => {
     pendingFeatureIDsRef.current = featureIDs;
