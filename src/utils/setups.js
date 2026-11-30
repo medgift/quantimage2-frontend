@@ -28,6 +28,17 @@ export function buildFeaturesPath({ albumID, setupID, collectionID, tab }) {
   }`;
 }
 
+// Where a setup opens: drafts on their Setup tab, others on the Overview;
+// no setup → the "no setup yet" page
+export function setupLandingPath(albumID, setup) {
+  if (!setup) return buildFeaturesPath({ albumID, setupID: null });
+  return buildFeaturesPath({
+    albumID,
+    setupID: setup.id,
+    tab: isDraft(setup) ? 'setup' : 'overview',
+  });
+}
+
 // Tabs of the URLs from before setups (Outcomes and Data Splitting were merged)
 export function mapLegacyTab(tab) {
   if (!tab) return 'overview';

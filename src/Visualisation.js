@@ -114,13 +114,10 @@ export default function Visualisation({
   active,
   selectedLabelCategory,
   collectionInfos,
-  album,
   featuresChart,
   outcomes,
   dataPoints,
   models,
-  dataSplittingType,
-  trainTestSplitType,
   patients,
   featureExtractionID,
   setCollections,
@@ -139,7 +136,8 @@ export default function Visualisation({
   // ...removed feature definition modal logic...
 
   // Route
-  const { albumID, setupID, collectionID } = useParams();
+  const { albumID, setupID: urlSetupID, collectionID } = useParams();
+  const setupID = setup?.id ?? urlSetupID;
 
   // Keycloak
   const { keycloak } = useKeycloak();
@@ -1422,7 +1420,7 @@ export default function Visualisation({
     navigate(
       buildFeaturesPath({
         albumID,
-        setupID: setup?.id ?? setupID,
+        setupID,
         collectionID: newCollection.collection.id,
         tab: 'visualize',
       })
@@ -1577,7 +1575,7 @@ export default function Visualisation({
                               navigate(
                                 buildFeaturesPath({
                                   albumID,
-                                  setupID: setup?.id ?? setupID,
+                                  setupID,
                                   collectionID,
                                   tab: 'clinical-features',
                                 })
@@ -2106,7 +2104,7 @@ export default function Visualisation({
         toggle={toggleCollectionModal}
         featureIDs={selectedFeatureIDs ? [...selectedFeatureIDs] : []}
         featureExtractionID={featureExtractionID}
-        setupID={setup?.id ?? setupID}
+        setupID={setupID}
         onSaved={handleCollectionSaved}
       />
     </div>

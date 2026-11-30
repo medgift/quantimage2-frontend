@@ -50,7 +50,6 @@ export default function Train({
   models,
   setModels,
   dataSplittingType,
-  trainTestSplitType,
   patients,
   onNavigateToModels,
   setup,

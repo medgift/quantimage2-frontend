@@ -58,6 +58,7 @@ import {
 } from './config/constants';
 import DataSplitting from './DataSplitting';
 import ExtractionSummary from './components/ExtractionSummary';
+import { outcomeCounts } from './utils/outcome-counts';
 import { UnlabelledPatientsTitle } from './components/UnlabelledPatientsTitle';
 import useExitPrompt from './utils/useExitPrompt';
 import SetupSelection from './components/SetupSelection';
@@ -70,6 +71,7 @@ import {
   defaultSetup,
   isDraft,
   isUnassigned,
+  setupLandingPath,
 } from './utils/setups';
 
 // Tabs available before a setup is locked / in the Unassigned setup
@@ -136,7 +138,6 @@ function Features() {
   const [labelCategories, setLabelCategories] = useState(null);
 
   // Models management
-  const [models, setModels] = useState([]);
   const [allModels, setAllModels] = useState([]); // For ModelOverview tab
   // Collection / model counts first loaded for the setup, to keep the setup
   // JSON's n_collections / n_models up to date with what is created since
@@ -155,7 +156,12 @@ function Features() {
 
   // Pending Changes (unsaved feature selection of the Visualisation tab)
   const [hasPendingChanges, setHasPendingChanges] = useState(false);
-  const [pendingFeatureIDs, setPendingFeatureIDs] = useState(null);
+  // The selection itself is kept in a ref: Visualisation updates it on every
+  // click, and only the Train tab (mounted after a tab switch) reads it
+  const pendingFeatureIDsRef = useRef(null);
+  const setPendingFeatureIDs = useCallback((featureIDs) => {
+    pendingFeatureIDsRef.current = featureIDs;
+  }, []);
 
   // Clinical Features
   let [clinicalFeatureFiles, setClinicalFeatureFiles] = useState(null);
@@ -581,41 +587,29 @@ function Features() {
 
     const fallback = defaultSetup(setups, featureExtractionID);
     if (fallback)
-      navigate(
-        buildFeaturesPath({
-          albumID,
-          setupID: fallback.id,
-          tab: isDraft(fallback) ? 'setup' : 'overview',
-        }),
-        { replace: true }
-      );
+      navigate(setupLandingPath(albumID, fallback), { replace: true });
   }, [setupID, setups, featureExtractionID, albumID, navigate]);
 
   // A tab the setup doesn't offer (e.g. Train on a draft): show an allowed one
+  const currentTabBlocked =
+    !!currentSetup && !!tab && tabBlockedReason(tab) !== null;
   useEffect(() => {
-    if (!currentSetup || !tab) return;
+    if (!currentTabBlocked) return;
 
-    const allowed = setupIsUnassigned
-      ? UNASSIGNED_TABS
-      : setupIsDraft
-      ? DRAFT_TABS
-      : null;
-    if (allowed && !allowed.includes(tab))
-      navigate(
-        buildFeaturesPath({
-          albumID,
-          setupID: currentSetup.id,
-          collectionID,
-          tab: setupIsUnassigned ? 'overview' : 'setup',
-        }),
-        { replace: true }
-      );
+    navigate(
+      buildFeaturesPath({
+        albumID,
+        setupID,
+        collectionID,
+        tab: setupIsUnassigned ? 'overview' : 'setup',
+      }),
+      { replace: true }
+    );
   }, [
-    currentSetup,
-    setupIsDraft,
+    currentTabBlocked,
     setupIsUnassigned,
-    tab,
     albumID,
+    setupID,
     collectionID,
     navigate,
   ]);
@@ -624,7 +618,7 @@ function Features() {
   useEffect(() => {
     setHasPendingChanges(false);
     setPendingFeatureIDs(null);
-  }, [setupID]);
+  }, [setupID, setPendingFeatureIDs]);
 
   // Get features
   useEffect(() => {
@@ -649,7 +643,7 @@ function Features() {
         setIsLoading(false);
         alertRef.current.error(err.message);
       });
-  }, [featureExtractionID, setupID, collectionID, keycloak.token, isStale]);
+  }, [featureExtractionID, setupID, keycloak.token, isStale]);
 
   // Get clinical features
   useEffect(() => {
@@ -712,35 +706,34 @@ function Features() {
   const getModels = React.useCallback(async () => {
     if (!setupID) {
       setAllModels([]);
-      setModels([]);
       return;
     }
 
-    // Models of the setup (all its collections)
-    let filteredModels = await Backend.models(keycloak.token, albumID, setupID);
-    if (isStale(setupID, collectionID)) return;
+    // Models of the setup (all its collections), newest first
+    const setupModels = await Backend.models(keycloak.token, albumID, setupID);
+    if (isStale(setupID)) return;
 
-    // Store all models for ModelOverview
-    let allSortedModels = filteredModels.sort(
+    setupModels.sort(
       (m1, m2) => new Date(m2.created_at) - new Date(m1.created_at)
     );
-    setAllModels(allSortedModels);
+    setAllModels(setupModels);
     setLoadedCounts((counts) =>
       counts.modelsSetupID === setupID
         ? counts
-        : { ...counts, modelsSetupID: setupID, models: allSortedModels.length }
+        : { ...counts, modelsSetupID: setupID, models: setupModels.length }
     );
+  }, [keycloak.token, albumID, setupID, isStale]);
 
-    // Filter out models that are not for this collection / original feature set
-    filteredModels = collectionID
-      ? filteredModels.filter((m) => m.feature_collection_id === +collectionID)
-      : filteredModels.filter((m) => m.feature_collection_id === null);
-
-    let sortedModels = filteredModels.sort(
-      (m1, m2) => new Date(m2.created_at) - new Date(m1.created_at)
-    );
-    setModels(sortedModels);
-  }, [keycloak.token, albumID, collectionID, setupID, isStale]);
+  // Models of the current collection / "All features"
+  const models = useMemo(
+    () =>
+      allModels.filter((m) =>
+        collectionID
+          ? m.feature_collection_id === +collectionID
+          : m.feature_collection_id === null
+      ),
+    [allModels, collectionID]
+  );
 
   // Fetch models on mount and when dependencies change
   useEffect(() => {
@@ -971,7 +964,6 @@ function Features() {
 
   // A model trained from the Train tab also belongs to the setup's models
   const setTrainModels = useCallback((trainModels) => {
-    setModels(trainModels);
     setAllModels((all) => {
       const known = new Set(all.map((m) => m.id));
       return [...trainModels.filter((m) => !known.has(m.id)), ...all];
@@ -980,7 +972,6 @@ function Features() {
 
   const handleModelsDeleted = useCallback((ids) => {
     const deleted = new Set(ids);
-    setModels((all) => all.filter((m) => !deleted.has(m.id)));
     setAllModels((all) => all.filter((m) => !deleted.has(m.id)));
   }, []);
 
@@ -1052,23 +1043,15 @@ function Features() {
     }
   };
 
-  const openSetup = (setup) => {
-    navigate(
-      buildFeaturesPath({
-        albumID,
-        setupID: setup.id,
-        tab: isDraft(setup) ? 'setup' : 'overview',
-      })
-    );
-  };
+  const openSetup = (setup) => navigate(setupLandingPath(albumID, setup));
+
+  const addSetup = (setup) => setSetups((all) => [...(all || []), setup]);
 
   const handleSetupCreated = (setup) => {
     setIsNewSetupOpen(false);
-    setSetups((all) => [...(all || []), setup]);
+    addSetup(setup);
     openSetup(setup);
   };
-
-  const addSetup = (setup) => setSetups((all) => [...(all || []), setup]);
 
   const handleSetupCopied = ({ setup }) => {
     setCopySetupState({ isOpen: false, source: null });
@@ -1078,16 +1061,7 @@ function Features() {
   const handleSetupDeleted = (deleted) => {
     const remaining = setups.filter((s) => s.id !== deleted.id);
     setSetups(remaining);
-    const fallback = defaultSetup(remaining, featureExtractionID);
-    navigate(
-      fallback
-        ? buildFeaturesPath({
-            albumID,
-            setupID: fallback.id,
-            tab: isDraft(fallback) ? 'setup' : 'overview',
-          })
-        : buildFeaturesPath({ albumID, setupID: null })
-    );
+    openSetup(defaultSetup(remaining, featureExtractionID));
   };
 
   // Saved from the Train tab: train on it from its own Train tab
@@ -1132,27 +1106,14 @@ function Features() {
     };
   }, [currentSetup, collections, allModels, loadedCounts, setupID]);
 
-  // Label counts per class (Outcome) or event (Event) over the setup's split
+  // Label counts over the setup's split (as in the Overview's dataset card)
   const labelCounts = useMemo(() => {
     if (!currentSetup || !selectedLabelCategory) return {};
 
-    const splitPatients = new Set([
+    return outcomeCounts(selectedLabelCategory, [
       ...(currentSetup.training_patients || []),
       ...(currentSetup.test_patients || []),
     ]);
-    const column =
-      selectedLabelCategory.label_type === MODEL_TYPES.CLASSIFICATION
-        ? 'Outcome'
-        : 'Event';
-
-    return selectedLabelCategory.labels
-      .filter((l) => splitPatients.has(l.patient_id))
-      .reduce((counts, l) => {
-        const value = l.label_content[column];
-        if (value !== undefined && value !== '')
-          counts[value] = (counts[value] || 0) + 1;
-        return counts;
-      }, {});
   }, [currentSetup, selectedLabelCategory]);
 
   return (
@@ -1516,12 +1477,9 @@ function Features() {
                           outcomes={outcomes}
                           dataPoints={dataPoints}
                           models={models}
-                          dataSplittingType={dataSplittingType}
-                          trainTestSplitType={trainTestSplitType}
                           patients={patients}
                           featureExtractionID={featureExtractionID}
                           setCollections={setCollections}
-                          album={album.name}
                           updateCollection={updateCollection}
                           unlabelledPatients={unlabelledPatients}
                           hasPendingChanges={hasPendingChanges}
@@ -1568,12 +1526,11 @@ function Features() {
                           dataPoints={dataPoints}
                           unlabelledPatients={unlabelledPatients}
                           dataSplittingType={dataSplittingType}
-                          trainTestSplitType={trainTestSplitType}
                           patients={patients}
                           onNavigateToModels={() => toggle('models')}
                           setup={currentSetup}
                           hasPendingChanges={hasPendingChanges}
-                          pendingFeatureIDs={pendingFeatureIDs}
+                          pendingFeatureIDs={pendingFeatureIDsRef.current}
                           onCollectionSaved={handleCollectionSavedFromTrain}
                         />
                       </>

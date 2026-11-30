@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Badge, Button, Collapse, ListGroup, ListGroupItem } from 'reactstrap';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 
-import { buildFeaturesPath, groupSetups, isDraft } from '../utils/setups';
+import { groupSetups, isDraft, setupLandingPath } from '../utils/setups';
 
 // Setups of the latest extraction: standard (newest first), then a collapsed
 // Legacy group, then Unassigned. Selecting one changes the URL.
@@ -18,13 +18,13 @@ export default function SetupSelection({
 
   const { standard, legacy, unassigned } = groupSetups(setups);
 
+  const selectedID =
+    currentSetupID === null || currentSetupID === undefined
+      ? null
+      : +currentSetupID;
+
   // Keep the selected setup visible when it is a legacy one
-  const currentIsLegacy = legacy.some(
-    (s) =>
-      currentSetupID !== null &&
-      currentSetupID !== undefined &&
-      s.id === +currentSetupID
-  );
+  const currentIsLegacy = legacy.some((s) => s.id === selectedID);
   useEffect(() => {
     if (currentIsLegacy) setIsLegacyOpen(true);
   }, [currentIsLegacy]);
@@ -33,18 +33,8 @@ export default function SetupSelection({
     <ListGroupItem
       key={setup.id}
       tag={Link}
-      to={buildFeaturesPath({
-        albumID,
-        setupID: setup.id,
-        tab: isDraft(setup) ? 'setup' : 'overview',
-      })}
-      active={
-        currentSetupID !== null &&
-        currentSetupID !== undefined &&
-        +currentSetupID === setup.id
-          ? true
-          : null
-      }
+      to={setupLandingPath(albumID, setup)}
+      active={setup.id === selectedID ? true : null}
       className="d-flex justify-content-between align-items-center"
     >
       <span>{label || setup.name}</span>

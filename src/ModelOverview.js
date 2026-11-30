@@ -5,7 +5,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { Button, Alert, Modal, ModalHeader, ModalBody } from 'reactstrap';
 import Backend from './services/backend';
@@ -32,14 +32,12 @@ const sameIDs = (ids1, ids2) =>
 // with the setup's filter), so models of different setups can't be compared.
 export default function ModelOverview({
   albums,
-  showBackButton = true,
   initialModels = null,
   setup = null,
   onModelsDeleted = null,
 }) {
   const [helpModalOpen, setHelpModalOpen] = useState(false);
   const toggleHelpModal = () => setHelpModalOpen((open) => !open);
-  const navigate = useNavigate();
 
   // Place help button absolutely at the top right, as in Visualisation.js
   // Render help button and modal at the top of the returned JSX
@@ -417,20 +415,6 @@ export default function ModelOverview({
               </h1>
             </div>
           </div>
-
-          {showBackButton && (
-            <div className="row mb-3">
-              <div className="col-12">
-                <Button
-                  color="link"
-                  onClick={() => navigate(`/features/${albumID}/overview`)}
-                  className="p-0"
-                >
-                  <FontAwesomeIcon icon="arrow-left" /> Go Back
-                </Button>
-              </div>
-            </div>
-          )}
 
           {models.length > 0 ? (
             <div className="row">
