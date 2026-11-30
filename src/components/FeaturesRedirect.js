@@ -30,10 +30,28 @@ export default function FeaturesRedirect({ tab: forcedTab }) {
       try {
         const extraction = await Backend.extractions(token, albumID);
         const setups = await Backend.setupsByExtraction(token, extraction.id);
-        const setup = defaultSetup(setups, extraction.id);
+        let setup = defaultSetup(setups, extraction.id);
 
+        // A bookmarked collection opens in its own setup (old collections were
+        // moved to Legacy / Unassigned setups) when it is one of this extraction
         let keptCollectionID = null;
-        if (setup && collectionID) {
+        if (collectionID) {
+          let details = null;
+          try {
+            details = await Backend.collectionDetails(token, collectionID);
+          } catch (err) {
+            details = null; // deleted / not the user's: open the default setup
+          }
+          const ownSetup = setups.find(
+            (s) => s.id === details?.collection?.setup_id
+          );
+          if (ownSetup) {
+            setup = ownSetup;
+            keptCollectionID = collectionID;
+          }
+        }
+
+        if (setup && collectionID && !keptCollectionID) {
           const collections = await Backend.collectionsByExtraction(
             token,
             extraction.id,

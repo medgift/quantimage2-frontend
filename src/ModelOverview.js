@@ -35,6 +35,7 @@ export default function ModelOverview({
   showBackButton = true,
   initialModels = null,
   setup = null,
+  onModelsDeleted = null,
 }) {
   const [helpModalOpen, setHelpModalOpen] = useState(false);
   const toggleHelpModal = () => setHelpModalOpen((open) => !open);
@@ -202,6 +203,7 @@ export default function ModelOverview({
       return;
     }
     setModels(models.filter((model) => model.id !== id));
+    if (onModelsDeleted) onModelsDeleted([id]);
     // Remove from selection if it was selected
     setSelectedModels(selectedModels.filter((modelId) => modelId !== id));
   };
@@ -220,6 +222,7 @@ export default function ModelOverview({
 
       // Update the models list by filtering out deleted models
       setModels(models.filter((model) => !selectedModels.includes(model.id)));
+      if (onModelsDeleted) onModelsDeleted(selectedModels);
 
       // Clear selection and plot data
       setSelectedModels([]);

@@ -100,6 +100,17 @@ function Features() {
   // Read where only the current tab is needed, without re-running effects
   const tabRef = useRef(tab);
   tabRef.current = tab;
+  // Setup / collection currently in the URL: responses to requests made for
+  // another one (switched in the meantime) are dropped
+  const urlRef = useRef({ setupID, collectionID });
+  urlRef.current = { setupID, collectionID };
+  const isStale = useCallback(
+    (requestedSetupID, requestedCollectionID) =>
+      urlRef.current.setupID !== requestedSetupID ||
+      (requestedCollectionID !== undefined &&
+        urlRef.current.collectionID !== requestedCollectionID),
+    []
+  );
 
   // Album & extraction
   const [album, setAlbum] = useState(null);
@@ -410,6 +421,7 @@ function Features() {
         featureExtractionID,
         setupID
       );
+      if (isStale(setupID, collectionID)) return;
 
       // Get more details for current collection
       let finalCollections = [...collections];
@@ -453,6 +465,7 @@ function Features() {
           );
       }
 
+      if (isStale(setupID, collectionID)) return;
       setCollections(finalCollections);
       setLoadedCounts((counts) =>
         counts.collectionsSetupID === setupID
@@ -468,6 +481,7 @@ function Features() {
       getCollections().catch((err) => alertRef.current.error(err.message));
     else if (featureExtractionID) setCollections([]);
   }, [
+    isStale,
     featureExtractionID,
     setupID,
     collectionID,
@@ -525,6 +539,29 @@ function Features() {
       });
   }, [featureExtractionID, keycloak.token]);
 
+  // Refresh the opened setup: its counts of collections and models
+  // (n_collections / n_models, computed by the backend) may have changed
+  useEffect(() => {
+    if (!setupID) return;
+
+    let cancelled = false;
+    (async () => {
+      try {
+        const fresh = await Backend.setup(keycloak.token, setupID);
+        if (cancelled || !fresh || fresh.id !== +setupID) return;
+        setSetups((all) =>
+          all ? all.map((s) => (s.id === fresh.id ? fresh : s)) : all
+        );
+      } catch (err) {
+        // Not found etc. is handled with the setups list
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [setupID, keycloak.token]);
+
   // A setup that isn't one of this extraction's (deleted, other user, older
   // extraction): go to the default setup instead
   useEffect(() => {
@@ -537,6 +574,22 @@ function Features() {
       );
     }
   }, [setups, setupID, currentSetup, featureExtractionID, albumID, navigate]);
+
+  // The "no setup yet" page (e.g. reached with Back) once setups exist
+  useEffect(() => {
+    if (setupID || !setups || setups.length === 0) return;
+
+    const fallback = defaultSetup(setups, featureExtractionID);
+    if (fallback)
+      navigate(
+        buildFeaturesPath({
+          albumID,
+          setupID: fallback.id,
+          tab: isDraft(fallback) ? 'setup' : 'overview',
+        }),
+        { replace: true }
+      );
+  }, [setupID, setups, featureExtractionID, albumID, navigate]);
 
   // A tab the setup doesn't offer (e.g. Train on a draft): show an allowed one
   useEffect(() => {
@@ -584,14 +637,19 @@ function Features() {
           featureExtractionID,
           setupID
         );
+      if (isStale(setupID)) return;
 
       setFeaturesTabular(featuresTabular);
       setFeaturesChart(featuresChart);
     }
 
     if (featureExtractionID)
-      getFeatures().catch((err) => alertRef.current.error(err.message));
-  }, [featureExtractionID, setupID, collectionID, keycloak.token]);
+      getFeatures().catch((err) => {
+        // Don't leave the page on its spinner
+        setIsLoading(false);
+        alertRef.current.error(err.message);
+      });
+  }, [featureExtractionID, setupID, collectionID, keycloak.token, isStale]);
 
   // Get clinical features
   useEffect(() => {
@@ -660,6 +718,7 @@ function Features() {
 
     // Models of the setup (all its collections)
     let filteredModels = await Backend.models(keycloak.token, albumID, setupID);
+    if (isStale(setupID, collectionID)) return;
 
     // Store all models for ModelOverview
     let allSortedModels = filteredModels.sort(
@@ -681,7 +740,7 @@ function Features() {
       (m1, m2) => new Date(m2.created_at) - new Date(m1.created_at)
     );
     setModels(sortedModels);
-  }, [keycloak.token, albumID, collectionID, setupID]);
+  }, [keycloak.token, albumID, collectionID, setupID, isStale]);
 
   // Fetch models on mount and when dependencies change
   useEffect(() => {
@@ -910,6 +969,21 @@ function Features() {
     });
   };
 
+  // A model trained from the Train tab also belongs to the setup's models
+  const setTrainModels = useCallback((trainModels) => {
+    setModels(trainModels);
+    setAllModels((all) => {
+      const known = new Set(all.map((m) => m.id));
+      return [...trainModels.filter((m) => !known.has(m.id)), ...all];
+    });
+  }, []);
+
+  const handleModelsDeleted = useCallback((ids) => {
+    const deleted = new Set(ids);
+    setModels((all) => all.filter((m) => !deleted.has(m.id)));
+    setAllModels((all) => all.filter((m) => !deleted.has(m.id)));
+  }, []);
+
   // Replace a setup in the list (after an update / lock)
   const replaceSetup = useCallback((updated) => {
     setSetups((all) => all.map((s) => (s.id === updated.id ? updated : s)));
@@ -919,9 +993,20 @@ function Features() {
   const updateSetupFields = useCallback(
     async (fields) => {
       if (!currentSetup) return;
+
+      // A reset split is recomputed automatically: it isn't manual any more
+      const resetsSplit =
+        fields[PATIENT_FIELDS.TRAINING] === null &&
+        fields[PATIENT_FIELDS.TEST] === null;
+      const update =
+        resetsSplit &&
+        currentSetup.train_test_split_type === TRAIN_TEST_SPLIT_TYPES.MANUAL
+          ? { ...fields, train_test_split_type: TRAIN_TEST_SPLIT_TYPES.AUTO }
+          : fields;
+
       try {
         replaceSetup(
-          await Backend.updateSetup(keycloak.token, currentSetup.id, fields)
+          await Backend.updateSetup(keycloak.token, currentSetup.id, update)
         );
       } catch (err) {
         alertRef.current.error(err.message);
@@ -1469,7 +1554,7 @@ function Features() {
                           album={album}
                           albumExtraction={featureExtraction}
                           models={models}
-                          setModels={setModels}
+                          setModels={setTrainModels}
                           collectionInfos={
                             collectionID && currentCollection
                               ? currentCollection
@@ -1540,6 +1625,7 @@ function Features() {
                       showBackButton={false}
                       initialModels={allModels}
                       setup={currentSetup}
+                      onModelsDeleted={handleModelsDeleted}
                     />
                   ) : (
                     <span>Loading...</span>
