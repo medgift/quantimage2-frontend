@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Alert, Button, Collapse, Table } from 'reactstrap';
+import { Alert, Button, Card, CardBody, Collapse, Table } from 'reactstrap';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { useKeycloak } from '@react-keycloak/web';
 import { useAlert } from 'react-alert';
@@ -83,72 +83,86 @@ export default function SetupPanel({
     }
   };
 
+  // A locked / legacy setup is a compact card; a draft keeps the full width
+  // of its editors
   return (
-    <div className="setup-panel">
-      <h3>
-        {setup.name} {draft && <small className="text-muted">(draft)</small>}
-      </h3>
+    <Card
+      className="setup-panel mx-auto"
+      style={draft || unassigned ? undefined : { maxWidth: 560 }}
+    >
+      <CardBody>
+        <div className="text-muted small text-uppercase">Current setup</div>
+        <h4 className="mb-3">
+          {setup.name} {draft && <small className="text-muted">(draft)</small>}
+        </h4>
 
-      {setup.kind === SETUP_KINDS.LEGACY && (
-        <Alert color="secondary">
-          Created from data before setups existed.
-          {setup.mixed_splits && (
-            <>
-              {' '}
-              Models in it were trained on different splits: comparing them
-              mixes different test sets.
-            </>
-          )}
-        </Alert>
-      )}
-
-      {/* Only for the setup that was locked (the panel is reused across setups) */}
-      {lockMessage && lockMessage.setupID === setup.id && (
-        <Alert color="warning">{lockMessage.text}</Alert>
-      )}
-
-      {unassigned && (
-        <Alert color="info">
-          Collections and models from before setups that couldn't be matched to
-          an outcome and split. Copy collections from here to a locked setup to
-          train on them.
-        </Alert>
-      )}
-
-      {draft && (
-        <>
-          <Alert color="info">
-            This setup is a <strong>draft</strong>: choose its outcome, labels
-            and data split, then lock it to create collections and train models.
+        {setup.kind === SETUP_KINDS.LEGACY && (
+          <Alert color="secondary">
+            Created from data before setups existed.
+            {setup.mixed_splits && (
+              <>
+                {' '}
+                Models in it were trained on different splits: comparing them
+                mixes different test sets.
+              </>
+            )}
           </Alert>
-          {draftContent}
-        </>
-      )}
+        )}
 
-      {!draft && !unassigned && (
-        <SetupSummary
-          setup={setup}
-          labelCounts={labelCounts}
-          onCopyInPlace={onCopyInPlace}
-        />
-      )}
+        {/* Only for the setup that was locked (the panel is reused across setups) */}
+        {lockMessage && lockMessage.setupID === setup.id && (
+          <Alert color="warning">{lockMessage.text}</Alert>
+        )}
 
-      {!unassigned && (
-        <div className="d-flex justify-content-center mt-4">
-          {draft && (
-            <Button color="success" className="mr-2" onClick={toggleLockModal}>
-              Lock setup
+        {unassigned && (
+          <Alert color="info">
+            Collections and models from before setups that couldn't be matched
+            to an outcome and split. Copy collections from here to a locked
+            setup to train on them.
+          </Alert>
+        )}
+
+        {draft && (
+          <>
+            <Alert color="info">
+              This setup is a <strong>draft</strong>: choose its outcome, labels
+              and data split, then lock it to create collections and train
+              models.
+            </Alert>
+            {draftContent}
+          </>
+        )}
+
+        {!draft && !unassigned && (
+          <SetupSummary
+            setup={setup}
+            labelCounts={labelCounts}
+            onCopyInPlace={onCopyInPlace}
+          />
+        )}
+
+        {!unassigned && (
+          <div className="d-flex justify-content-center mt-3">
+            {draft && (
+              <Button
+                color="success"
+                className="mr-2"
+                onClick={toggleLockModal}
+              >
+                Lock setup
+              </Button>
+            )}
+            <Button
+              color="danger"
+              outline
+              size={draft ? undefined : 'sm'}
+              onClick={() => setIsDeleteModalOpen(true)}
+            >
+              Delete setup
             </Button>
-          )}
-          <Button
-            color="danger"
-            outline
-            onClick={() => setIsDeleteModalOpen(true)}
-          >
-            Delete setup
-          </Button>
-        </div>
-      )}
+          </div>
+        )}
+      </CardBody>
 
       <MyModal
         isOpen={isLockModalOpen}
@@ -208,7 +222,7 @@ export default function SetupPanel({
           {isDeleting ? 'Deleting...' : 'Delete'}
         </Button>
       </MyModal>
-    </div>
+    </Card>
   );
 }
 
@@ -223,7 +237,7 @@ export function SetupSummary({ setup, labelCounts, onCopyInPlace }) {
 
   return (
     <div className="setup-summary">
-      <Table className="narrow-table m-auto" style={{ maxWidth: 600 }}>
+      <Table size="sm" className="mb-2">
         <tbody>
           <tr>
             <th>Outcome</th>
@@ -265,6 +279,7 @@ export function SetupSummary({ setup, labelCounts, onCopyInPlace }) {
 
       <Button
         color="link"
+        size="sm"
         onClick={() => setShowPatients((show) => !show)}
         aria-expanded={showPatients}
       >
@@ -287,8 +302,13 @@ export function SetupSummary({ setup, labelCounts, onCopyInPlace }) {
         )}
       </Collapse>
 
-      <div className="mt-3">
-        <Button color="primary" onClick={() => onCopyInPlace(setup)}>
+      <div className="mt-2">
+        <Button
+          color="primary"
+          outline
+          size="sm"
+          onClick={() => onCopyInPlace(setup)}
+        >
           New setup from this one
         </Button>
       </div>

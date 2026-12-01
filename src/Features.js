@@ -1395,13 +1395,7 @@ function Features() {
                 </TabPane>
                 <TabPane tabId="setup">
                   {tab === 'setup' && (
-                    <div
-                      className={
-                        currentSetup
-                          ? 'd-flex justify-content-end mb-2'
-                          : 'd-flex justify-content-center mb-3'
-                      }
-                    >
+                    <div className="d-flex justify-content-center mb-4">
                       <Button
                         color="primary"
                         className="mr-2"
