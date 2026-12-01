@@ -105,6 +105,12 @@ function Features() {
   // Read where only the current tab is needed, without re-running effects
   const tabRef = useRef(tab);
   tabRef.current = tab;
+  // `navigate` changes identity with every URL change (React Router 6.8):
+  // effects that only navigate on error read it from here, so a tab switch
+  // doesn't re-run them (re-fetching the collection would hand Visualisation
+  // a new collection object and reset an unsaved selection)
+  const navigateRef = useRef(navigate);
+  navigateRef.current = navigate;
   // Setup / collection currently in the URL: responses to requests made for
   // another one (switched in the meantime) are dropped
   const urlRef = useRef({ setupID, collectionID });
@@ -473,7 +479,7 @@ function Features() {
 
         // Deleted or from another setup: show the setup's "All features"
         if (!belongsToSetup)
-          navigate(
+          navigateRef.current(
             buildFeaturesPath({ albumID, setupID, tab: tabRef.current }),
             { replace: true }
           );
@@ -501,7 +507,6 @@ function Features() {
     collectionID,
     keycloak.token,
     albumID,
-    navigate,
   ]);
 
   // Fetch label categories

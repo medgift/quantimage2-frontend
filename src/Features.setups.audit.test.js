@@ -1122,3 +1122,42 @@ describe('Features – pending selection and Train', () => {
     );
   });
 });
+
+describe('Features – unsaved selection in a collection survives tab switches', () => {
+  it('switching to Train keeps the same collection (no refetch, no reset of the selection)', async () => {
+    const saved = {
+      collection: { id: 41, name: 'fdr', feature_ids: ['CT‑GTV‑a'] },
+    };
+    Backend.collectionsByExtraction.mockResolvedValue([saved]);
+    Backend.collectionDetails.mockResolvedValue(saved);
+    const utils = renderAt('/features/A1/setup/13/collection/41/visualize');
+    await waitForPage(utils);
+    await wait(() =>
+      expect(mockProps.visualisation?.collectionInfos).toBeTruthy()
+    );
+    const before = mockProps.visualisation.collectionInfos;
+    const fetches = Backend.collectionDetails.mock.calls.length;
+
+    // The selection is changed, then Model Training is opened
+    act(() => {
+      mockProps.visualisation.setHasPendingChanges(true);
+      mockProps.visualisation.setPendingFeatureIDs(['CT‑GTV‑b']);
+    });
+    fireEvent.click(tabLink(utils.container, 'Model Training'));
+    await wait(() =>
+      expect(locationOf(utils)).toBe(
+        '/features/A1/setup/13/collection/41/train'
+      )
+    );
+    await wait(() => expect(mockProps.train).toBeTruthy());
+    // Let any refetch settle
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+
+    expect(mockProps.train.hasPendingChanges).toBe(true);
+    expect(mockProps.train.pendingFeatureIDs).toEqual(['CT‑GTV‑b']);
+    expect(Backend.collectionDetails.mock.calls.length).toBe(fetches);
+    // Visualisation (kept mounted) still has the very same collection object,
+    // so it doesn't re-apply the saved features over the unsaved selection
+    expect(mockProps.visualisation.collectionInfos).toBe(before);
+  });
+});
