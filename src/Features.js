@@ -1151,10 +1151,6 @@ function Features() {
                 albumID={albumID}
                 setups={setups}
                 currentSetupID={setupID}
-                onNewSetup={() => setIsNewSetupOpen(true)}
-                onCopySetup={() =>
-                  setCopySetupState({ isOpen: true, source: null })
-                }
               />
               {currentSetup && (
                 <CollectionSelection
@@ -1399,6 +1395,31 @@ function Features() {
                 </TabPane>
                 <TabPane tabId="setup">
                   {tab === 'setup' && (
+                    <div
+                      className={
+                        currentSetup
+                          ? 'd-flex justify-content-end mb-2'
+                          : 'd-flex justify-content-center mb-3'
+                      }
+                    >
+                      <Button
+                        color="primary"
+                        className="mr-2"
+                        onClick={() => setIsNewSetupOpen(true)}
+                      >
+                        New setup
+                      </Button>
+                      <Button
+                        color="secondary"
+                        onClick={() =>
+                          setCopySetupState({ isOpen: true, source: null })
+                        }
+                      >
+                        Copy setup…
+                      </Button>
+                    </div>
+                  )}
+                  {tab === 'setup' && (
                     <SetupPanel
                       setup={panelSetup}
                       labelCounts={labelCounts}
@@ -1453,25 +1474,6 @@ function Features() {
                         setCopySetupState({ isOpen: true, source: setup })
                       }
                     />
-                  )}
-                  {!currentSetup && (
-                    <div className="mt-3">
-                      <Button
-                        color="primary"
-                        className="mr-2"
-                        onClick={() => setIsNewSetupOpen(true)}
-                      >
-                        New setup
-                      </Button>
-                      <Button
-                        color="secondary"
-                        onClick={() =>
-                          setCopySetupState({ isOpen: true, source: null })
-                        }
-                      >
-                        Copy setup…
-                      </Button>
-                    </div>
                   )}
                 </TabPane>
                 <TabPane tabId="visualize">

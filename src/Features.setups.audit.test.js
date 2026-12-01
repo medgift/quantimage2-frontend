@@ -398,9 +398,16 @@ describe('Features – setup from the URL', () => {
     await wait(() =>
       expect(utils.getByText(/No analysis setup yet/)).toBeTruthy()
     );
-    // The empty state offers both actions (selector + Setup tab)
-    expect(utils.getAllByText('New setup').length).toBeGreaterThanOrEqual(2);
-    expect(utils.getAllByText('Copy setup…').length).toBeGreaterThanOrEqual(2);
+    // Only in the Setup tab, not in the setups list
+    const buttons = (text) =>
+      [...utils.container.querySelectorAll('button')].filter(
+        (b) => b.textContent.trim() === text
+      );
+    expect(buttons('New setup')).toHaveLength(1);
+    expect(buttons('Copy setup…')).toHaveLength(1);
+    expect(
+      utils.container.querySelector('.tab-pane.active').textContent
+    ).toContain('New setup');
   });
 
   it('alerts when the setups cannot be loaded (not swallowed)', async () => {
@@ -778,7 +785,7 @@ describe('Features – create / copy / delete setups', () => {
       updated_at: '2026-03-10T10:00:00',
     };
     Backend.createSetup.mockResolvedValue(created);
-    const utils = renderAt('/features/A1/setup/13/overview');
+    const utils = renderAt('/features/A1/setup/13/setup');
     await waitForPage(utils);
 
     fireEvent.click(utils.getAllByText('New setup')[0]);
@@ -829,7 +836,7 @@ describe('Features – create / copy / delete setups', () => {
       collections: [],
       dropped_features: 4,
     });
-    const utils = renderAt('/features/A1/setup/13/overview');
+    const utils = renderAt('/features/A1/setup/13/setup');
     await waitForPage(utils);
 
     fireEvent.click(utils.getAllByText('Copy setup…')[0]);
@@ -892,7 +899,7 @@ describe('Features – create / copy / delete setups', () => {
       collections: [],
       dropped_features: 0,
     });
-    const utils = renderAt('/features/A1/setup/13/overview');
+    const utils = renderAt('/features/A1/setup/13/setup');
     await waitForPage(utils);
 
     fireEvent.click(utils.getAllByText('Copy setup…')[0]);

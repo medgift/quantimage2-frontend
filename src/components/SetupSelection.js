@@ -82,14 +82,21 @@ export default function SetupSelection({
           {setupItem(unassigned, 'Unassigned')}
         </ListGroup>
       )}
-      <div className="d-flex justify-content-between mt-2">
-        <Button color="primary" size="sm" onClick={onNewSetup}>
-          New setup
-        </Button>
-        <Button color="secondary" size="sm" onClick={onCopySetup}>
-          Copy setup…
-        </Button>
-      </div>
+      {/* Optional: the Features page creates setups from its Setup tab */}
+      {(onNewSetup || onCopySetup) && (
+        <div className="d-flex justify-content-between mt-2">
+          {onNewSetup && (
+            <Button color="primary" size="sm" onClick={onNewSetup}>
+              New setup
+            </Button>
+          )}
+          {onCopySetup && (
+            <Button color="secondary" size="sm" onClick={onCopySetup}>
+              Copy setup…
+            </Button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
