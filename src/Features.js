@@ -1,4 +1,5 @@
 import React, {
+  useContext,
   useState,
   useEffect,
   useMemo,
@@ -61,6 +62,7 @@ import ExtractionSummary from './components/ExtractionSummary';
 import { outcomeCounts } from './utils/outcome-counts';
 import { UnlabelledPatientsTitle } from './components/UnlabelledPatientsTitle';
 import useExitPrompt from './utils/useExitPrompt';
+import { TrainingContext, TRAINING_STATES } from './context/TrainingContext';
 import SetupSelection from './components/SetupSelection';
 import SetupPanel from './components/SetupPanel';
 import NewSetupModal from './components/NewSetupModal';
@@ -965,14 +967,34 @@ function Features() {
   };
 
   // A model trained from the Train tab also belongs to the setup's models
+  // (models deleted since stay out: the registry still holds them)
+  const deletedModelIDsRef = useRef(new Set());
   const setTrainModels = useCallback((trainModels) => {
     setAllModels((all) => {
       const known = new Set(all.map((m) => m.id));
-      return [...trainModels.filter((m) => !known.has(m.id)), ...all];
+      const added = trainModels.filter(
+        (m) => !known.has(m.id) && !deletedModelIDsRef.current.has(m.id)
+      );
+      return added.length > 0 ? [...added, ...all] : all;
     });
   }, []);
 
+  // Models finished while the Train tab wasn't shown (the training registry
+  // outlives it) join the setup's list too
+  const trainingRegistry = useContext(TrainingContext);
+  const finishedSetupModels = useMemo(
+    () =>
+      Object.values(trainingRegistry ? trainingRegistry.trainings : {})
+        .map((t) => (t.state === TRAINING_STATES.COMPLETE ? t.model : null))
+        .filter((m) => m && m.setup_id === +setupID),
+    [trainingRegistry, setupID]
+  );
+  useEffect(() => {
+    if (finishedSetupModels.length > 0) setTrainModels(finishedSetupModels);
+  }, [finishedSetupModels, setTrainModels]);
+
   const handleModelsDeleted = useCallback((ids) => {
+    ids.forEach((id) => deletedModelIDsRef.current.add(id));
     const deleted = new Set(ids);
     setAllModels((all) => all.filter((m) => !deleted.has(m.id)));
   }, []);

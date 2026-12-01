@@ -41,7 +41,7 @@ src/
 │   ├── backend.js       REST client; every method takes (token, ...)
 │   ├── kheops.js        Kheops DICOMweb client
 │   └── common.js        request() / rawRequest() / downloadFile()
-├── context/             SocketContext, UserContext
+├── context/             SocketContext, UserContext, TrainingContext (running trainings, kept across tabs/routes)
 ├── config/constants.js  Enums shared with backend (model types, feature types, Socket.IO event names)
 ├── utils/
 │   ├── feature-naming.js   parses `{modality}‑{roi}‑{name}` (U+2011 separator)

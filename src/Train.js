@@ -1,4 +1,4 @@
-import React, { useCallback, useContext, useEffect, useState } from 'react';
+import React, { useContext, useEffect, useState } from 'react';
 import { Alert, Button, ListGroup, ListGroupItem } from 'reactstrap';
 
 import './Train.css';
@@ -12,12 +12,18 @@ import {
   MODEL_TYPES,
   DATA_SPLITTING_TYPES,
   TRAINING_PHASES,
-  SOCKETIO_MESSAGES,
   CV_SPLITS,
 } from './config/constants';
 import TrainingQueue from './components/TrainingQueue';
 import SaveCollectionModal from './components/SaveCollectionModal';
 import SocketContext from './context/SocketContext';
+import {
+  TrainingContext,
+  TRAINING_STATES,
+  isTrainingActive,
+  trainingKey,
+  useTrainingRegistry,
+} from './context/TrainingContext';
 
 export const PATIENT_ID_FIELD = 'PatientID';
 export const ROI_FIELD = 'ROI';
@@ -62,73 +68,41 @@ export default function Train({
   let [currentAlgorithm, setCurrentAlgorithm] = useState(null);
   let [algorithmDetailsOpen, setAlgorithmDetailsOpen] = useState(false);
 
-  let [isTraining, setIsTraining] = useState(false);
-  let [currentTrainingID, setCurrentTrainingID] = useState(null);
-  let [nSteps, setNSteps] = useState(0);
-  let [currentPhase, setCurrentPhase] = useState(TRAINING_PHASES.TRAINING);
-  let [currentStep, setCurrentStep] = useState(0);
-
-  let [trainingError, setTrainingError] = useState(null);
-
   // Save-collection window: null (closed), 'save' (from the unsaved-selection
   // warning) or 'intercept' (Train clicked with an unsaved selection)
   let [saveCollectionMode, setSaveCollectionMode] = useState(null);
 
   let socket = useContext(SocketContext);
 
-  const reinitTraining = () => {
-    setIsTraining(false);
-    setCurrentTrainingID(null);
-    setNSteps(0);
-    setCurrentPhase(TRAINING_PHASES.TRAINING);
-    setCurrentStep(0);
-  };
+  // The training of this setup + collection lives in the app-level registry,
+  // so it is still shown (and can't be started twice) after leaving the tab.
+  // Without a provider (e.g. Train rendered alone) a local one is used.
+  const providedRegistry = useContext(TrainingContext);
+  const localRegistry = useTrainingRegistry(providedRegistry ? null : socket);
+  const registry = providedRegistry || localRegistry;
 
-  const handleTrainingStatus = useCallback(
-    (trainingStatus) => {
-      const trainingID = trainingStatus['training-id'];
-      console.log(`STATUS for Training ${trainingID} !!!`, trainingStatus);
+  const collectionID = collectionInfos ? collectionInfos.collection.id : null;
+  const key = trainingKey(setup?.id, collectionID);
+  const training = registry.trainings[key];
 
-      if (trainingID === currentTrainingID) {
-        if (trainingStatus.complete) {
-          reinitTraining();
-          setModels([trainingStatus.model, ...models]);
-        } else {
-          if (trainingStatus.failed) {
-            reinitTraining();
-            setTrainingError(trainingStatus.error);
-          } else if (trainingStatus.phase === TRAINING_PHASES.PENDING) {
-            setCurrentPhase(TRAINING_PHASES.PENDING);
-          } else if (trainingStatus.phase === TRAINING_PHASES.TESTING) {
-            setCurrentPhase(TRAINING_PHASES.TESTING);
-            setNSteps(trainingStatus.total);
-            setCurrentStep(trainingStatus.current);
-          } else if (trainingStatus.phase === TRAINING_PHASES.SAVING) {
-            setCurrentPhase(TRAINING_PHASES.SAVING);
-            setNSteps(0);
-            setCurrentStep(0);
-          } else if (trainingStatus.phase === TRAINING_PHASES.TRAINING) {
-            setCurrentPhase(TRAINING_PHASES.TRAINING);
-            setCurrentStep((s) => s + 1);
-          } else {
-            setCurrentStep((s) => s + 1);
-          }
-        }
-      }
-    },
-    [models, setModels, currentTrainingID]
-  );
+  const isTraining = isTrainingActive(training);
+  const currentPhase = training ? training.phase : TRAINING_PHASES.TRAINING;
+  const nSteps = training ? training.nSteps : 0;
+  const currentStep = training ? training.step : 0;
+  const trainingError =
+    training && training.state === TRAINING_STATES.FAILED
+      ? training.error
+      : null;
 
-  // Subscribe to Socket messages
+  // A model finished (here or while away from the tab) joins the list
+  const finishedModel =
+    training && training.state === TRAINING_STATES.COMPLETE
+      ? training.model
+      : null;
   useEffect(() => {
-    if (!currentTrainingID) return;
-
-    socket.on(SOCKETIO_MESSAGES.TRAINING_STATUS, handleTrainingStatus);
-
-    return () => {
-      socket.off(SOCKETIO_MESSAGES.TRAINING_STATUS, handleTrainingStatus);
-    };
-  }, [socket, handleTrainingStatus, currentTrainingID]);
+    if (finishedModel && !models.some((m) => m.id === finishedModel.id))
+      setModels([finishedModel, ...models]);
+  }, [finishedModel, models, setModels]);
 
   const toggleAlgorithmDetails = (algorithm) => {
     setAlgorithmDetailsOpen((o) => !o);
@@ -139,15 +113,14 @@ export default function Train({
   // Train on the saved collection (or All features) of the setup: the
   // outcome, labels and split are the setup's, resolved by the backend
   const startTraining = async () => {
-    setIsTraining(true);
-    setTrainingError(null);
+    registry.begin(key);
 
     try {
       let albumStudies = await Kheops.studies(keycloak.token, album.album_id);
 
       let { trainingID, nSteps } = await trainModel(
         featureExtractionID,
-        collectionInfos ? collectionInfos.collection.id : null,
+        collectionID,
         setup.id,
         albumStudies,
         album,
@@ -156,11 +129,9 @@ export default function Train({
         keycloak.token
       );
 
-      setCurrentTrainingID(trainingID);
-      setNSteps(nSteps);
+      registry.started(key, trainingID, nSteps);
     } catch (e) {
-      reinitTraining();
-      setTrainingError(e.message);
+      registry.failed(key, e.message);
     }
   };
 

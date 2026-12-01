@@ -23,6 +23,10 @@ User navigates to /features/:albumID/setup/:setupID[/collection/:collectionID]/t
   │
   │     Backend returns: { training-id, n-steps }
   │
+  ├─ Running trainings live in context/TrainingContext.js (provider in
+  │   AppWrapper, keyed by setup + collection), so leaving the Train tab or
+  │   the page doesn't lose them; Train reads its entry back on return
+  │
   ├─ Frontend subscribes to Socket.IO training-status event
   │     Updates displayed as { phase, current, total }
   │       phase: 'pending' | 'training' | 'testing'
