@@ -270,32 +270,29 @@ export default function Train({
       );
   };
 
+  // Progress of the running training, shown below the button (Training
+  // Queue); the button only stays disabled meanwhile
+  const progressPercent =
+    nSteps > 0 &&
+    currentStep > 0 &&
+    currentPhase !== TRAINING_PHASES.PENDING &&
+    currentPhase !== TRAINING_PHASES.SAVING
+      ? Math.min(Math.floor((currentStep / nSteps) * 100), 100)
+      : null;
+  const trainingStatus =
+    currentPhase === TRAINING_PHASES.PENDING
+      ? 'Training pending'
+      : currentPhase === TRAINING_PHASES.TRAINING
+      ? 'Training model'
+      : currentPhase === TRAINING_PHASES.SAVING
+      ? 'Saving model'
+      : 'Testing model';
+
   let trainingButton = () => {
-    let buttonText = isTraining
-      ? currentPhase === TRAINING_PHASES.PENDING
-        ? 'Training Pending'
-        : currentPhase === TRAINING_PHASES.TRAINING
-        ? 'Training Model'
-        : currentPhase === TRAINING_PHASES.SAVING
-        ? 'Saving Model'
-        : 'Testing Model'
-      : dataSplittingType === DATA_SPLITTING_TYPES.FULL_DATASET
-      ? 'Train Model'
-      : 'Train & Test Model';
-
-    if (
-      nSteps > 0 &&
-      currentStep > 0 &&
-      currentPhase !== TRAINING_PHASES.PENDING &&
-      currentPhase !== TRAINING_PHASES.SAVING
-    ) {
-      buttonText += ` (${Math.min(
-        Math.floor((currentStep / nSteps) * 100),
-        100
-      )}%)`;
-    }
-
-    if (isTraining) buttonText += '...';
+    const buttonText =
+      dataSplittingType === DATA_SPLITTING_TYPES.FULL_DATASET
+        ? 'Train Model'
+        : 'Train & Test Model';
 
     return (
       <Button
@@ -307,14 +304,7 @@ export default function Train({
           unlabelledPatients?.length === dataPoints.length
         }
       >
-        <>
-          {isTraining && (
-            <>
-              <FontAwesomeIcon icon="spinner" spin />{' '}
-            </>
-          )}
-          <span>{buttonText}</span>
-        </>
+        {buttonText}
       </Button>
     );
   };
@@ -751,7 +741,10 @@ export default function Train({
           <h3 className="mt-4">Model Training Queue</h3>
           <TrainingQueue
             isTraining={isTraining}
-            trainingProgress={nSteps > 0 ? currentStep / nSteps : 0}
+            trainingProgress={
+              progressPercent !== null ? progressPercent / 100 : 0
+            }
+            trainingStatus={trainingStatus}
             models={models}
             onNavigateToModels={onNavigateToModels}
           />

@@ -40,6 +40,7 @@ const mainMetric = (model) => {
 const TrainingQueue = ({
   isTraining,
   trainingProgress,
+  trainingStatus = 'A model is being trained',
   models = [],
   onNavigateToModels,
 }) => {
@@ -51,13 +52,14 @@ const TrainingQueue = ({
   return (
     <div>
       {isTraining && (
-        <div className="my-3">
+        <div className="my-3 mx-auto" style={{ maxWidth: 400 }}>
           <div className="mb-1">
-            <FontAwesomeIcon icon="spinner" spin /> A model is being trained
+            <FontAwesomeIcon icon="spinner" spin /> {trainingStatus}
             {progressPercent !== null && ` (${progressPercent}%)`}
           </div>
           <Progress
             animated
+            style={{ height: '0.5rem' }}
             value={progressPercent !== null ? progressPercent : 100}
           />
         </div>

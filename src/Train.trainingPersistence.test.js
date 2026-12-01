@@ -198,7 +198,10 @@ describe('a training survives leaving the Train tab', () => {
 
     const button = trainButton();
     expect(button.disabled).toBe(true);
-    expect(button.textContent).toMatch(/Testing Model \(50%\)/);
+    // The progress is shown once, below the button
+    expect(button.textContent.trim()).toBe('Train & Test Model');
+    expect(document.body.textContent).toMatch(/Testing model \(50%\)/);
+    expect(document.body.textContent).not.toMatch(/Testing Model/);
     fireEvent.click(button);
     expect(Backend.trainModel).toHaveBeenCalledTimes(1);
   });
