@@ -287,3 +287,42 @@ describe('a training survives leaving the Train tab', () => {
     await wait(() => expect(socket.listeners(STATUS)).toBe(0));
   });
 });
+
+describe('model parameters folded once models exist', () => {
+  const parametersSection = () =>
+    [...document.body.querySelectorAll('.collapse')].find((c) =>
+      c.textContent.includes('Model Parameters')
+    );
+
+  it('shows the parameters when nothing was trained yet', () => {
+    render(
+      <Harness socket={makeSocket()} showTrain={true} setModels={jest.fn()} />
+    );
+    expect(parametersSection().classList.contains('show')).toBe(true);
+    expect(document.body.textContent).not.toMatch(/Show model parameters/);
+  });
+
+  it('folds them with models, and unfolds them on demand', async () => {
+    render(
+      <Harness
+        socket={makeSocket()}
+        showTrain={true}
+        setModels={jest.fn()}
+        models={[MODEL]}
+      />
+    );
+    expect(parametersSection().classList.contains('show')).toBe(false);
+    // The Train button and the models list stay visible
+    expect(trainButton()).toBeDefined();
+    expect(document.body.textContent).toMatch('Model 100');
+
+    fireEvent.click(
+      [...document.body.querySelectorAll('button')].find((b) =>
+        /Show model parameters/.test(b.textContent)
+      )
+    );
+    await wait(() =>
+      expect(document.body.textContent).toMatch(/Hide model parameters/)
+    );
+  });
+});

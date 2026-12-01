@@ -1,5 +1,5 @@
 import React, { useContext, useEffect, useState } from 'react';
-import { Alert, Button, ListGroup, ListGroupItem } from 'reactstrap';
+import { Alert, Button, Collapse, ListGroup, ListGroupItem } from 'reactstrap';
 
 import './Train.css';
 import { useKeycloak } from '@react-keycloak/web';
@@ -86,6 +86,10 @@ export default function Train({
   const training = registry.trainings[key];
 
   const isTraining = isTrainingActive(training);
+
+  // The parameters / validation text is folded once models exist
+  const hasModels = !!models && models.length > 0;
+  const [isParametersOpen, setIsParametersOpen] = useState(false);
   const currentPhase = training ? training.phase : TRAINING_PHASES.TRAINING;
   const nSteps = training ? training.nSteps : 0;
   const currentStep = training ? training.step : 0;
@@ -352,183 +356,206 @@ export default function Train({
 
   let newModelForm = () => (
     <div>
-      <h4>Model Parameters</h4>
-      {selectedLabelCategory.label_type === MODEL_TYPES.CLASSIFICATION && (
-        <>
-          <h5>Classification Algorithms</h5>
-          <div>The following classification algorithms will be explored</div>
-          <ListGroup horizontal={true} className="justify-content-center">
-            <ListGroupItem>
-              <a
-                href="https://en.wikipedia.org/wiki/Logistic_regression"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Logistic Regression
-              </a>
-              <br />
-              <div>
+      {hasModels && (
+        <Button
+          color="link"
+          size="sm"
+          onClick={() => setIsParametersOpen((open) => !open)}
+          aria-expanded={isParametersOpen}
+        >
+          {isParametersOpen
+            ? 'Hide model parameters and validation'
+            : 'Show model parameters and validation'}
+        </Button>
+      )}
+      {/* Folded once models exist, so the trained models stand out */}
+      <Collapse isOpen={!hasModels || isParametersOpen}>
+        <h4>Model Parameters</h4>
+        {selectedLabelCategory.label_type === MODEL_TYPES.CLASSIFICATION && (
+          <>
+            <h5>Classification Algorithms</h5>
+            <div>The following classification algorithms will be explored</div>
+            <ListGroup horizontal={true} className="justify-content-center">
+              <ListGroupItem>
+                <a
+                  href="https://en.wikipedia.org/wiki/Logistic_regression"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Logistic Regression
+                </a>
+                <br />
+                <div>
+                  <Button
+                    color="link"
+                    onClick={() =>
+                      toggleAlgorithmDetails(
+                        CLASSIFICATION_ALGORITHMS.LOGISTIC_REGRESSION
+                      )
+                    }
+                  >
+                    <small>+ Parameters</small>
+                  </Button>
+                </div>
+              </ListGroupItem>
+              <ListGroupItem>
+                <a
+                  href="https://en.wikipedia.org/wiki/Support-vector_machine"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Support-Vector Machines
+                </a>
+                <br />
+                <div>
+                  <Button
+                    color="link"
+                    onClick={() =>
+                      toggleAlgorithmDetails(CLASSIFICATION_ALGORITHMS.SVM)
+                    }
+                  >
+                    <small>+ Parameters</small>
+                  </Button>
+                </div>
+              </ListGroupItem>
+              <ListGroupItem>
+                <a
+                  href="https://en.wikipedia.org/wiki/Random_forest"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Random Forest
+                </a>
+                <br />
+                <div>
+                  <Button
+                    color="link"
+                    onClick={() =>
+                      toggleAlgorithmDetails(
+                        CLASSIFICATION_ALGORITHMS.RANDOM_FOREST
+                      )
+                    }
+                  >
+                    <small>+ Parameters</small>
+                  </Button>
+                </div>
+              </ListGroupItem>
+            </ListGroup>
+          </>
+        )}
+        {selectedLabelCategory.label_type === MODEL_TYPES.SURVIVAL && (
+          <>
+            <h5>Survival Analysis Algorithms</h5>
+            <div>
+              The following survival analysis algorithms will be explored
+            </div>
+            <ListGroup horizontal={true} className="justify-content-center">
+              <ListGroupItem>
+                <a
+                  href="https://scikit-survival.readthedocs.io/en/stable/api/generated/sksurv.linear_model.CoxPHSurvivalAnalysis.html"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Cox Proportional Hazards Model
+                </a>
+                <br />
+                <Button
+                  color="link"
+                  onClick={() =>
+                    toggleAlgorithmDetails(SURVIVAL_ALGORITHMS.COX_MODEL)
+                  }
+                >
+                  <small>+ Parameters</small>
+                </Button>
+              </ListGroupItem>
+              <ListGroupItem>
+                <a
+                  href="https://scikit-survival.readthedocs.io/en/stable/api/generated/sksurv.linear_model.CoxnetSurvivalAnalysis.html"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Cox Proportional Hazards Model with Elastic Net Penalty
+                </a>
+                <br />
                 <Button
                   color="link"
                   onClick={() =>
                     toggleAlgorithmDetails(
-                      CLASSIFICATION_ALGORITHMS.LOGISTIC_REGRESSION
+                      SURVIVAL_ALGORITHMS.COX_MODEL_ELASTIC
                     )
                   }
                 >
                   <small>+ Parameters</small>
                 </Button>
-              </div>
-            </ListGroupItem>
-            <ListGroupItem>
-              <a
-                href="https://en.wikipedia.org/wiki/Support-vector_machine"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Support-Vector Machines
-              </a>
-              <br />
-              <div>
+              </ListGroupItem>
+              <ListGroupItem>
+                <a
+                  href="https://scikit-survival.readthedocs.io/en/stable/api/generated/sksurv.linear_model.IPCRidge.html"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Accelerated failure time model with inverse probability of
+                  censoring weights
+                </a>
+                <br />
                 <Button
                   color="link"
                   onClick={() =>
-                    toggleAlgorithmDetails(CLASSIFICATION_ALGORITHMS.SVM)
+                    toggleAlgorithmDetails(SURVIVAL_ALGORITHMS.IPC)
                   }
                 >
                   <small>+ Parameters</small>
                 </Button>
-              </div>
-            </ListGroupItem>
-            <ListGroupItem>
-              <a
-                href="https://en.wikipedia.org/wiki/Random_forest"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Random Forest
-              </a>
-              <br />
-              <div>
-                <Button
-                  color="link"
-                  onClick={() =>
-                    toggleAlgorithmDetails(
-                      CLASSIFICATION_ALGORITHMS.RANDOM_FOREST
-                    )
-                  }
-                >
-                  <small>+ Parameters</small>
-                </Button>
-              </div>
-            </ListGroupItem>
-          </ListGroup>
-        </>
-      )}
-      {selectedLabelCategory.label_type === MODEL_TYPES.SURVIVAL && (
-        <>
-          <h5>Survival Analysis Algorithms</h5>
-          <div>The following survival analysis algorithms will be explored</div>
-          <ListGroup horizontal={true} className="justify-content-center">
-            <ListGroupItem>
-              <a
-                href="https://scikit-survival.readthedocs.io/en/stable/api/generated/sksurv.linear_model.CoxPHSurvivalAnalysis.html"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Cox Proportional Hazards Model
-              </a>
-              <br />
-              <Button
-                color="link"
-                onClick={() =>
-                  toggleAlgorithmDetails(SURVIVAL_ALGORITHMS.COX_MODEL)
-                }
-              >
-                <small>+ Parameters</small>
-              </Button>
-            </ListGroupItem>
-            <ListGroupItem>
-              <a
-                href="https://scikit-survival.readthedocs.io/en/stable/api/generated/sksurv.linear_model.CoxnetSurvivalAnalysis.html"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Cox Proportional Hazards Model with Elastic Net Penalty
-              </a>
-              <br />
-              <Button
-                color="link"
-                onClick={() =>
-                  toggleAlgorithmDetails(SURVIVAL_ALGORITHMS.COX_MODEL_ELASTIC)
-                }
-              >
-                <small>+ Parameters</small>
-              </Button>
-            </ListGroupItem>
-            <ListGroupItem>
-              <a
-                href="https://scikit-survival.readthedocs.io/en/stable/api/generated/sksurv.linear_model.IPCRidge.html"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Accelerated failure time model with inverse probability of
-                censoring weights
-              </a>
-              <br />
-              <Button
-                color="link"
-                onClick={() => toggleAlgorithmDetails(SURVIVAL_ALGORITHMS.IPC)}
-              >
-                <small>+ Parameters</small>
-              </Button>
-            </ListGroupItem>
-          </ListGroup>
-        </>
-      )}
-      <h5 className="mt-3">Data Normalization Algorithms</h5>
-      <div>The following data standardization techniques will be explored</div>
-      <ListGroup horizontal={true} className="justify-content-center">
-        <ListGroupItem>
-          <a
-            href="https://en.wikipedia.org/wiki/Standard_score"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Standardization
-          </a>
-        </ListGroupItem>
-        <ListGroupItem>
-          <a
-            href="https://en.wikipedia.org/wiki/Feature_scaling#Rescaling_(min-max_normalization)"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Min-Max Scaling
-          </a>
-        </ListGroupItem>
-      </ListGroup>
-      <hr />
-      <div>
-        <h4>Model Validation</h4>
+              </ListGroupItem>
+            </ListGroup>
+          </>
+        )}
+        <h5 className="mt-3">Data Normalization Algorithms</h5>
         <div>
-          {dataSplittingType === DATA_SPLITTING_TYPES.FULL_DATASET ? (
-            <p>
-              All the available features & patients will be used to train the
-              model. A stratified K-fold cross-validation is used to estimate
-              the generalization performance.
-            </p>
-          ) : (
-            <p>
-              Only the training data will be used for the creation of the model,
-              which uses a stratified K-fold cross-validation method to select
-              the model with the best AUC metric. Subsequently, this model is
-              then applied on the test data, using the Bootstrap method to give
-              a range of performance metrics.
-            </p>
-          )}
+          The following data standardization techniques will be explored
         </div>
-      </div>
+        <ListGroup horizontal={true} className="justify-content-center">
+          <ListGroupItem>
+            <a
+              href="https://en.wikipedia.org/wiki/Standard_score"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Standardization
+            </a>
+          </ListGroupItem>
+          <ListGroupItem>
+            <a
+              href="https://en.wikipedia.org/wiki/Feature_scaling#Rescaling_(min-max_normalization)"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Min-Max Scaling
+            </a>
+          </ListGroupItem>
+        </ListGroup>
+        <hr />
+        <div>
+          <h4>Model Validation</h4>
+          <div>
+            {dataSplittingType === DATA_SPLITTING_TYPES.FULL_DATASET ? (
+              <p>
+                All the available features & patients will be used to train the
+                model. A stratified K-fold cross-validation is used to estimate
+                the generalization performance.
+              </p>
+            ) : (
+              <p>
+                Only the training data will be used for the creation of the
+                model, which uses a stratified K-fold cross-validation method to
+                select the model with the best AUC metric. Subsequently, this
+                model is then applied on the test data, using the Bootstrap
+                method to give a range of performance metrics.
+              </p>
+            )}
+          </div>
+        </div>
+      </Collapse>
       <MyModal
         isOpen={algorithmDetailsOpen}
         toggle={toggleAlgorithmDetails}
