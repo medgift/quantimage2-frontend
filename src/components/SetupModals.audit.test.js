@@ -348,13 +348,44 @@ describe('CopySetupModal', () => {
     expect(Backend.setupsByAlbum).toHaveBeenCalledWith('tok', 'A1');
     const opts = options(utils);
     expect(opts.map((o) => o.value)).toEqual(['', '12', '13', '16', '40']);
-    expect(opts.find((o) => o.value === '40').text).toContain('extraction #2');
-    expect(opts.find((o) => o.value === '13').text).toContain(
-      'current extraction'
-    );
-    expect(opts.find((o) => o.value === '12').text).toContain('draft');
+    const groupOf = (value) =>
+      utils
+        .getByLabelText('Setup to copy')
+        .querySelector(`option[value="${value}"]`)
+        .parentElement.getAttribute('label');
+    expect(groupOf('40')).toMatch(/^Extraction #2/);
+    expect(groupOf('13')).toMatch(/^Current extraction \(#7\)/);
+    expect(opts.find((o) => o.value === '12').text).toContain('(draft)');
     // Nothing selected: copying is not possible
     expect(button('Copy setup').disabled).toBe(true);
+  });
+
+  it('names the album and dates the extractions', async () => {
+    Backend.setupsByAlbum.mockResolvedValue([LOCKED, OLD_EXTRACTION_SETUP]);
+    Backend.extraction.mockImplementation(async (token, id) => ({
+      id,
+      created_at:
+        id === 7 ? '2026-11-28T10:00:00+00:00' : '2026-10-02T10:00:00+00:00',
+    }));
+    const utils = renderModal({ albumName: 'HECKTOR' });
+    await wait(() =>
+      expect(utils.getByLabelText('Setup to copy')).toBeTruthy()
+    );
+    expect(utils.getByText('HECKTOR')).toBeTruthy();
+    const labels = () =>
+      [
+        ...utils.getByLabelText('Setup to copy').querySelectorAll('optgroup'),
+      ].map((g) => g.getAttribute('label'));
+    await wait(() => expect(labels()[0]).toMatch(/extracted/));
+    expect(labels()).toEqual([
+      `Current extraction (#7), extracted ${new Date(
+        '2026-11-28T10:00:00+00:00'
+      ).toLocaleDateString()}`,
+      `Extraction #2, extracted ${new Date(
+        '2026-10-02T10:00:00+00:00'
+      ).toLocaleDateString()}`,
+    ]);
+    Backend.extraction.mockReset();
   });
 
   it('copies into the current extraction; a blank name lets the backend name it', async () => {

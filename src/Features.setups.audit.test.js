@@ -844,7 +844,10 @@ describe('Features – create / copy / delete setups', () => {
       ...utils.getByLabelText('Setup to copy').querySelectorAll('option'),
     ].map((o) => o.textContent);
     expect(options.some((o) => o.includes('Unassigned'))).toBe(false);
-    expect(options.some((o) => o.includes('extraction #2'))).toBe(true);
+    const groups = [
+      ...utils.getByLabelText('Setup to copy').querySelectorAll('optgroup'),
+    ].map((g) => g.getAttribute('label'));
+    expect(groups.some((g) => g.startsWith('Extraction #2'))).toBe(true);
 
     fireEvent.change(utils.getByLabelText('Setup to copy'), {
       target: { value: '50' },

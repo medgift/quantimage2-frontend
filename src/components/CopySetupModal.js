@@ -21,6 +21,7 @@ export default function CopySetupModal({
   isOpen,
   toggle,
   albumID,
+  albumName,
   extractionID,
   sourceSetup,
   onSetupCreated,
@@ -34,6 +35,7 @@ export default function CopySetupModal({
   });
 
   const [setups, setSetups] = useState(null);
+  const [extractionDates, setExtractionDates] = useState({});
   const [sourceID, setSourceID] = useState('');
   const [name, setName] = useState('');
   const [includeCollections, setIncludeCollections] = useState(false);
@@ -53,7 +55,21 @@ export default function CopySetupModal({
 
     Backend.setupsByAlbum(keycloak.token, albumID)
       .then((all) => {
-        if (!cancelled) setSetups(all.filter((s) => !isUnassigned(s)));
+        if (cancelled) return;
+        const copyable = all.filter((s) => !isUnassigned(s));
+        setSetups(copyable);
+
+        // When each extraction was made (the groups' labels); best effort
+        const ids = [...new Set(copyable.map((s) => s.feature_extraction_id))];
+        Promise.all(
+          ids.map((id) =>
+            Promise.resolve(Backend.extraction(keycloak.token, id))
+              .then((extraction) => [id, extraction?.created_at])
+              .catch(() => [id, null])
+          )
+        ).then((dates) => {
+          if (!cancelled) setExtractionDates(Object.fromEntries(dates));
+        });
       })
       .catch((err) => {
         if (!cancelled) {
@@ -91,10 +107,26 @@ export default function CopySetupModal({
     }
   };
 
-  const extractionLabel = (s) =>
-    s.feature_extraction_id === extractionID
-      ? 'current extraction'
-      : `extraction #${s.feature_extraction_id}`;
+  // Setups grouped by extraction: the current one first, then newest first
+  const groups = setups
+    ? [...new Set(setups.map((s) => s.feature_extraction_id))]
+        .sort((a, b) =>
+          a === extractionID ? -1 : b === extractionID ? 1 : b - a
+        )
+        .map((id) => ({
+          id,
+          setups: setups.filter((s) => s.feature_extraction_id === id),
+        }))
+    : [];
+
+  const extractionLabel = (id) => {
+    const date = extractionDates[id];
+    const name =
+      id === extractionID ? `Current extraction (#${id})` : `Extraction #${id}`;
+    return date
+      ? `${name}, extracted ${new Date(date).toLocaleDateString()}`
+      : name;
+  };
 
   return (
     <MyModal isOpen={isOpen} toggle={toggle} title="Copy analysis setup">
@@ -133,6 +165,16 @@ export default function CopySetupModal({
         <Form onSubmit={handleSubmit} className="text-left">
           <FormGroup>
             <Label for="copy-setup-source">Setup to copy</Label>
+            <p className="text-muted small mb-1">
+              Setups of all your feature extractions of the album
+              {albumName ? (
+                <>
+                  {' '}
+                  <strong>{albumName}</strong>
+                </>
+              ) : null}
+              .
+            </p>
             <Input
               id="copy-setup-source"
               type="select"
@@ -140,11 +182,15 @@ export default function CopySetupModal({
               onChange={(e) => setSourceID(e.target.value)}
             >
               <option value="">Select a setup…</option>
-              {setups.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name} ({extractionLabel(s)}
-                  {s.locked_at ? '' : ', draft'})
-                </option>
+              {groups.map((group) => (
+                <optgroup key={group.id} label={extractionLabel(group.id)}>
+                  {group.setups.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                      {s.locked_at ? '' : ' (draft)'}
+                    </option>
+                  ))}
+                </optgroup>
               ))}
             </Input>
           </FormGroup>

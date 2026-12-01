@@ -1634,6 +1634,7 @@ function Features() {
         isOpen={copySetupState.isOpen}
         toggle={() => setCopySetupState({ isOpen: false, source: null })}
         albumID={albumID}
+        albumName={album ? album.name : null}
         extractionID={featureExtractionID}
         sourceSetup={copySetupState.source}
         onSetupCreated={addSetup}
