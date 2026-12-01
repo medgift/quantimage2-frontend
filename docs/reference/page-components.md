@@ -45,6 +45,7 @@ Drafts block `visualize` / `train` / `models` ("Lock the setup first"); the Unas
 - `/features/:albumID/setup/:setupID/:tab` – Setup, "All features"
 - `/features/:albumID/setup/:setupID/collection/:collectionID/:tab` – Collection of the setup
 - `/features/:albumID/setups` – No setup yet (Setup tab empty state)
+- `/features/:albumID/setups/:tab` – No setup yet, Overview or Feature Table (the extraction's output; the other tabs need a setup)
 - Old `/features/:albumID/:tab`, `/features/:albumID/collection/:collectionID/:tab` and `/models/:albumID` → `components/FeaturesRedirect.js` (default setup of the latest extraction)
 
 **Key state:**

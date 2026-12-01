@@ -16,8 +16,14 @@ const LEGACY_TABS = { outcome: 'setup', split: 'setup' };
 
 const isMissing = (value) => value === null || value === undefined;
 
+// Tabs that show the extraction itself, open even without a setup
+export const NO_SETUP_TABS = ['overview', 'table'];
+
 export function buildFeaturesPath({ albumID, setupID, collectionID, tab }) {
-  if (isMissing(setupID)) return `/features/${albumID}/setups`;
+  if (isMissing(setupID))
+    return NO_SETUP_TABS.includes(tab)
+      ? `/features/${albumID}/setups/${tab}`
+      : `/features/${albumID}/setups`;
 
   const collection = isMissing(collectionID)
     ? ''

@@ -74,6 +74,7 @@ import {
   isDraft,
   isUnassigned,
   setupLandingPath,
+  NO_SETUP_TABS,
 } from './utils/setups';
 
 // Tabs available before a setup is locked / in the Unassigned setup
@@ -100,7 +101,7 @@ function Features() {
 
   // Get params from the URL (no setupID: the "no setup yet" page)
   const { albumID, setupID, collectionID, tab: tabParam } = useParams();
-  const tab = setupID ? tabParam : 'setup';
+  const tab = setupID ? tabParam : tabParam || 'setup';
   // Read where only the current tab is needed, without re-running effects
   const tabRef = useRef(tab);
   tabRef.current = tab;
@@ -231,8 +232,11 @@ function Features() {
 
   // Why a tab is not available (null when it is)
   const tabBlockedReason = (targetTab) => {
-    if (!currentSetup)
-      return targetTab === 'setup' ? null : 'Create or copy a setup first';
+    if (!setupID)
+      return targetTab === 'setup' || NO_SETUP_TABS.includes(targetTab)
+        ? null
+        : 'Create or copy a setup first';
+    if (!currentSetup) return null; // still loading
     if (setupIsUnassigned && !UNASSIGNED_TABS.includes(targetTab))
       return 'Not available in the Unassigned setup: copy its collections to a locked setup';
     if (setupIsDraft && !DRAFT_TABS.includes(targetTab))
@@ -590,13 +594,18 @@ function Features() {
     if (setupID || !setups || setups.length === 0) return;
 
     const fallback = defaultSetup(setups, featureExtractionID);
-    if (fallback)
-      navigate(setupLandingPath(albumID, fallback), { replace: true });
-  }, [setupID, setups, featureExtractionID, albumID, navigate]);
+    if (!fallback) return;
+    // Overview / Feature Table stay where they are, in the setup
+    navigate(
+      NO_SETUP_TABS.includes(tab)
+        ? buildFeaturesPath({ albumID, setupID: fallback.id, tab })
+        : setupLandingPath(albumID, fallback),
+      { replace: true }
+    );
+  }, [setupID, setups, featureExtractionID, albumID, tab, navigate]);
 
   // A tab the setup doesn't offer (e.g. Train on a draft): show an allowed one
-  const currentTabBlocked =
-    !!currentSetup && !!tab && tabBlockedReason(tab) !== null;
+  const currentTabBlocked = !!tab && tabBlockedReason(tab) !== null;
   useEffect(() => {
     if (!currentTabBlocked) return;
 

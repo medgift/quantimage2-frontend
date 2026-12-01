@@ -120,9 +120,17 @@ function App({ setUser, setIsAdmin }) {
                   </ProtectedRoute>
                 }
               />
-              {/* No setup yet: the Setup tab's empty state */}
+              {/* No setup yet: the Setup tab's empty state, or Overview / Feature Table */}
               <Route
                 path="/features/:albumID/setups"
+                element={
+                  <ProtectedRoute>
+                    <Features kheopsError={kheopsError} />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/features/:albumID/setups/:tab"
                 element={
                   <ProtectedRoute>
                     <Features kheopsError={kheopsError} />

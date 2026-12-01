@@ -218,6 +218,7 @@ const FEATURES_ROUTES = [
   '/features/:albumID/setup/:setupID/:tab',
   '/features/:albumID/setup/:setupID/collection/:collectionID/:tab',
   '/features/:albumID/setups',
+  '/features/:albumID/setups/:tab',
 ];
 
 function renderAt(path) {
@@ -575,24 +576,49 @@ describe('Features – tab gating', () => {
     expect(mockProps.train.setup.id).toBe(13);
   });
 
-  it('no setup: only the Setup tab is available', async () => {
+  it('no setup: Setup, Overview and Feature Table are available', async () => {
     setupsResponse = [];
     const utils = renderAt('/features/A1/setups');
     await wait(() =>
       expect(utils.getByText(/No analysis setup yet/)).toBeTruthy()
     );
+    expect(tabItem(utils.container, 'Setup').getAttribute('title')).toBeNull();
     expect(
       tabItem(utils.container, 'Overview').getAttribute('title')
-    ).toBeTruthy();
+    ).toBeNull();
+    expect(
+      tabItem(utils.container, 'Feature Table').getAttribute('title')
+    ).toBeNull();
     expect(
       tabItem(utils.container, 'Model Training').getAttribute('title')
     ).toBeTruthy();
-    expect(tabItem(utils.container, 'Setup').getAttribute('title')).toBeNull();
-    fireEvent.click(tabLink(utils.container, 'Overview'));
+
+    fireEvent.click(tabLink(utils.container, 'Model Training'));
     expect(locationOf(utils)).toBe('/features/A1/setups');
+    fireEvent.click(tabLink(utils.container, 'Feature Table'));
+    await wait(() =>
+      expect(locationOf(utils)).toBe('/features/A1/setups/table')
+    );
+    fireEvent.click(tabLink(utils.container, 'Overview'));
+    await wait(() =>
+      expect(locationOf(utils)).toBe('/features/A1/setups/overview')
+    );
     // No setup → no collection list, no model fetch
     expect(utils.queryByText(/Collections of/)).toBeNull();
     expect(Backend.models).not.toHaveBeenCalled();
+  });
+
+  it('no setup: a blocked tab in the URL goes back to the Setup tab', async () => {
+    setupsResponse = [];
+    const utils = renderAt('/features/A1/setups/train');
+    await wait(() => expect(locationOf(utils)).toBe('/features/A1/setups'));
+  });
+
+  it('no setup page with a setup: Feature Table opens in that setup', async () => {
+    const utils = renderAt('/features/A1/setups/table');
+    await wait(() =>
+      expect(locationOf(utils)).toMatch(/^\/features\/A1\/setup\/\d+\/table$/)
+    );
   });
 });
 
