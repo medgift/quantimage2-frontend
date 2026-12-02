@@ -74,7 +74,8 @@ HighchartsHeatmap(Highcharts);
 HighchartsBoost(Highcharts);
 
 const MAX_DISPLAYED_FEATURES = 200000;
-const DEFAULT_CORRELATION_THRESHOLD = 0.5;
+// Pairs correlated at or above it are redundant (one of them is dropped)
+const DEFAULT_CORRELATION_THRESHOLD = 0.8;
 const FDR_THRESHOLDS_LIST = [
   0.01, 0.02, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9,
 ];

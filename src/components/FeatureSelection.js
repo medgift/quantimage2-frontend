@@ -34,6 +34,14 @@ export default function FeatureSelection({
   const [showFeaturesModal, setShowFeaturesModal] = useState(false);
   const toggleFeaturesModal = () => setShowFeaturesModal((open) => !open);
 
+  // FDR works best on non-redundant features: until correlated features were
+  // dropped in this selection's history (undoing the drop brings this back)
+  const hasDroppedCorrelated = selectedFeaturesHistory.some(
+    (entry) => entry.source === 'correlation'
+  );
+  const showCorrelationHint =
+    !!modelType && !hasRunFdr && !hasDroppedCorrelated;
+
   return (
     <div style={{ flex: 1 }}>
       <div>
@@ -121,6 +129,18 @@ export default function FeatureSelection({
               selected={selected}
               leafItems={leafItems}
             />
+            {showCorrelationHint && (
+              <Alert
+                color="warning"
+                className="py-2 small"
+                style={{ whiteSpace: 'normal' }}
+              >
+                <FontAwesomeIcon icon="exclamation-triangle" /> Recommended:{' '}
+                <strong>drop correlated features</strong> before running FDR.
+                FDR tests each feature on its own, so redundant (highly
+                correlated) features would be kept or rejected together.
+              </Alert>
+            )}
             <div>
               <Button
                 color="primary"
