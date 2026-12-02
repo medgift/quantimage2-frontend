@@ -61,9 +61,11 @@ socket.on(SOCKETIO_MESSAGES.CONNECT, () => {
 |---|---|---|---|
 | `/` | `Home` | No | Landing page (login prompt if unauthenticated) |
 | `/dashboard` | `Dashboard` | Yes | Album list + extraction status |
-| `/features/:albumID/:tab` | `Features` | Yes | Feature extraction, labeling, training |
-| `/features/:albumID/collection/:collectionID/:tab` | `Features` | Yes | Feature subset (collection) view |
-| `/models/:albumID` | `ModelOverview` | Yes | Trained models for an album |
+| `/features/:albumID/setup/:setupID/:tab` | `Features` | Yes | Analysis setup: labeling, split, selection, training, evaluation |
+| `/features/:albumID/setup/:setupID/collection/:collectionID/:tab` | `Features` | Yes | Feature subset (collection) of the setup |
+| `/features/:albumID/setups` | `Features` | Yes | No setup yet (Setup tab empty state) |
+| `/features/:albumID/setups/:tab` | `Features` | Yes | No setup yet: Overview / Feature Table (`NO_SETUP_TABS`) |
+| `/features/:albumID/:tab`, `/features/:albumID/collection/:collectionID/:tab`, `/models/:albumID` | `FeaturesRedirect` | Yes | Old URLs → default setup of the latest extraction |
 | `/study/:studyUID` | `Study` | Yes | DICOM study metadata viewer |
 | `/profile` | `Profile` | Yes | User profile page |
 | `/feature-presets` | `FeaturePresets` | Yes (admin) | Extraction config preset library |
@@ -92,11 +94,13 @@ const isAdmin =
 |---|---|---|
 | `extractions(token, albumID)` | `GET /extractions` | List all feature extractions |
 | `extraction(token, extractionID)` | `GET /extractions/:id` | Get single extraction |
-| `extractionFeatureDetails(token, extractionID)` | `GET /extractions/:id/feature-details` | Fetch features as tabular + chart data (multipart) |
+| `extractionFeatureDetails(token, extractionID, setupID?)` | `GET /extractions/:id/feature-details[?setup_id=]` | Fetch features as tabular + chart data (multipart) |
 | `labelCategories(token, albumID)` | `GET /label-categories/:albumID` | Get outcome definitions for album |
 | `saveLabels(token, labelCategoryID, labelMap, posLabel)` | `POST /labels/:id` | Save patient outcome labels |
-| `models(token, albumID)` | `GET /models/:albumID` | Get trained ML models for album |
-| `trainModel(token, ...)` | `POST /models/:albumID` | Trigger model training (returns `training-id`) |
+| `models(token, albumID, setupID?)` | `GET /models/:albumID[?setup_id=]` | Get trained ML models (of a setup) |
+| `trainModel(token, extractionID, collectionID, setupID, studies, album, modalities, rois)` | `POST /models/:albumID` | Trigger model training with `setup-id` (returns `training-id`) |
+| `setupsByAlbum` / `setupsByExtraction` / `createSetup` / `setup` / `updateSetup` / `lockSetup` / `copySetup` / `deleteSetup` | `/analysis-setups/...` | Analysis setups (outcome + split); lock errors carry `error.details` |
+| `copyCollection(token, collectionID, setupID)` | `POST /feature-collections/:id/copy` | Copy a collection into another locked setup |
 | `collections(token, extractionID)` | `GET /feature-collections` | Get feature subsets (collections) |
 | `deleteCollection(token, collectionID)` | `DELETE /feature-collections/:id` | Delete feature subset |
 | `downloadFeaturesCSV(token, extractionID)` | `GET /extractions/:id/features` | Download features as CSV |

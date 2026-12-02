@@ -20,7 +20,7 @@ import FeaturePresetCreate from './FeaturePresetCreate';
 import { ProtectedRoute } from './utils/ProtectedRoute';
 import Dashboard from './Dashboard';
 import Backend from './services/backend';
-import ModelOverview from './ModelOverview';
+import FeaturesRedirect from './components/FeaturesRedirect';
 
 // Register the FontAwesome Icons
 registerFontAwesomeIcons();
@@ -90,25 +90,59 @@ function App({ setUser, setIsAdmin }) {
           <main className="App-content">
             <Routes>
               <Route path="/" element={<Home />} />
-              
+
               {/* Protected routes - wrap ALL authenticated pages */}
-              <Route 
-                path="/dashboard" 
+              <Route
+                path="/dashboard"
                 element={
                   <ProtectedRoute>
-                    <Dashboard 
+                    <Dashboard
                       dataFetched={dataFetched}
                       kheopsError={kheopsError}
                       albums={albums}
                     />
                   </ProtectedRoute>
-                } 
+                }
               />
+              <Route
+                path="/features/:albumID/setup/:setupID/:tab"
+                element={
+                  <ProtectedRoute>
+                    <Features kheopsError={kheopsError} />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/features/:albumID/setup/:setupID/collection/:collectionID/:tab"
+                element={
+                  <ProtectedRoute>
+                    <Features kheopsError={kheopsError} />
+                  </ProtectedRoute>
+                }
+              />
+              {/* No setup yet: the Setup tab's empty state, or Overview / Feature Table */}
+              <Route
+                path="/features/:albumID/setups"
+                element={
+                  <ProtectedRoute>
+                    <Features kheopsError={kheopsError} />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/features/:albumID/setups/:tab"
+                element={
+                  <ProtectedRoute>
+                    <Features kheopsError={kheopsError} />
+                  </ProtectedRoute>
+                }
+              />
+              {/* URLs from before setups land on the default setup */}
               <Route
                 path="/features/:albumID/:tab"
                 element={
                   <ProtectedRoute>
-                    <Features kheopsError={kheopsError} />
+                    <FeaturesRedirect />
                   </ProtectedRoute>
                 }
               />
@@ -116,7 +150,7 @@ function App({ setUser, setIsAdmin }) {
                 path="/features/:albumID/collection/:collectionID/:tab"
                 element={
                   <ProtectedRoute>
-                    <Features kheopsError={kheopsError} />
+                    <FeaturesRedirect />
                   </ProtectedRoute>
                 }
               />
@@ -124,10 +158,7 @@ function App({ setUser, setIsAdmin }) {
                 path="/models/:albumID"
                 element={
                   <ProtectedRoute>
-                    <ModelOverview 
-                      albums={albums}
-                      kheopsError={kheopsError}
-                    />
+                    <FeaturesRedirect tab="models" />
                   </ProtectedRoute>
                 }
               />
@@ -139,15 +170,15 @@ function App({ setUser, setIsAdmin }) {
                   </ProtectedRoute>
                 }
               />
-              <Route 
-                path="/profile" 
+              <Route
+                path="/profile"
                 element={
                   <ProtectedRoute>
                     <Profile />
                   </ProtectedRoute>
-                } 
+                }
               />
-              
+
               {/* Admin-only routes */}
               <Route
                 path="/feature-presets"
@@ -173,7 +204,7 @@ function App({ setUser, setIsAdmin }) {
                   </ProtectedRoute>
                 }
               />
-              
+
               <Route path="*" element={<NoMatch />} />
             </Routes>
           </main>

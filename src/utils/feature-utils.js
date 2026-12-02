@@ -118,14 +118,9 @@ function assembleCSVData(allFeatures, fields) {
 export async function trainModel(
   extractionID,
   collection,
-  labelCategoryID,
+  setupID,
   studies,
   album,
-  labels,
-  dataSplittingType,
-  trainTestSplitType,
-  trainingPatients,
-  testPatients,
   usedModalities,
   usedROIs,
   token
@@ -134,14 +129,9 @@ export async function trainModel(
     token,
     extractionID,
     collection,
-    labelCategoryID,
+    setupID,
     studies,
     album,
-    labels,
-    dataSplittingType,
-    trainTestSplitType,
-    trainingPatients,
-    testPatients,
     usedModalities,
     usedROIs
   );

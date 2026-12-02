@@ -4,11 +4,9 @@ import { useKeycloak } from '@react-keycloak/web';
 
 import Backend from '../services/backend';
 import { buildFeatureTree } from '../utils/feature-label';
+import { outcomeCounts } from '../utils/outcome-counts';
 import {
   DATA_SPLITTING_TYPES,
-  MODEL_TYPES,
-  OUTCOME_CLASSIFICATION,
-  OUTCOME_SURVIVAL_EVENT,
   PYRADIOMICS_FEATURE_PREFIXES,
   RIESZ_FEATURE_PREFIXES,
   ZRAD_FEATURE_PREFIXES,
@@ -342,34 +340,6 @@ function FeaturesCard({ features, modalities, rois, featureIDs }) {
   );
 }
 
-function outcomeCounts(labelCategory, patientIDs) {
-  const included = new Set(patientIDs);
-  const labels = labelCategory.labels.filter((l) => included.has(l.patient_id));
-
-  if (labelCategory.label_type === MODEL_TYPES.SURVIVAL) {
-    let events = 0;
-    let censored = 0;
-    for (const { label_content } of labels) {
-      const event = String(label_content[OUTCOME_SURVIVAL_EVENT])
-        .trim()
-        .toLowerCase();
-      // Numeric values may come as "1", "1.0", 1...
-      const value = event === '' ? NaN : Number(event);
-      if (event === 'true' || value === 1) events++;
-      else if (event === 'false' || value === 0) censored++;
-    }
-    return { Events: events, Censored: censored };
-  }
-
-  const counts = {};
-  for (const { label_content } of labels) {
-    const outcome = label_content[OUTCOME_CLASSIFICATION];
-    if (outcome === undefined || outcome === null || outcome === '') continue;
-    counts[outcome] = (counts[outcome] || 0) + 1;
-  }
-  return counts;
-}
-
 // A full dataset trains on every labelled patient, no split is saved
 function trainingPatientsLabel(patients, isFullDataset, nbLabelledPatients) {
   if (patients && patients.training) return patients.training.length;
@@ -478,6 +448,7 @@ export default function ExtractionSummary({
   createdAt,
   isCollection,
   featureIDs,
+  setupID,
 }) {
   const { keycloak } = useKeycloak();
 
@@ -495,10 +466,15 @@ export default function ExtractionSummary({
       setSummary(null);
       setError(null);
       try {
-        const result = await Backend.extractionSummary(
-          tokenRef.current,
-          extractionID
-        );
+        // With a setup, the dataset part reports the setup's split
+        const result =
+          setupID === undefined || setupID === null
+            ? await Backend.extractionSummary(tokenRef.current, extractionID)
+            : await Backend.extractionSummary(
+                tokenRef.current,
+                extractionID,
+                setupID
+              );
         if (!cancelled) setSummary(result);
       } catch (err) {
         if (!cancelled) setError(err.message);
@@ -510,7 +486,7 @@ export default function ExtractionSummary({
     return () => {
       cancelled = true;
     };
-  }, [extractionID]);
+  }, [extractionID, setupID]);
 
   // In a collection, the features come from the collection, not the extraction
   const features = useMemo(() => {

@@ -12,6 +12,8 @@ const BootstrapHistogram = ({
   hideContainer = false,
   metric = 'auc', // Fixed to AUC for bootstrap analysis
   modelLabels = null,
+  // (comparedModelIDs, differentSplitModelIDs) from compare-data's warnings
+  onSplitWarning = null,
 }) => {
   const plotRef = useRef(null);
   const plotDivRef = useRef(null);
@@ -22,6 +24,9 @@ const BootstrapHistogram = ({
   const [pValuesLoading, setPValuesLoading] = useState(false);
   const [pValuesError, setPValuesError] = useState(null);
   const { keycloak } = useKeycloak();
+  // Read through a ref so a new callback doesn't refetch the p-values
+  const onSplitWarningRef = useRef(onSplitWarning);
+  onSplitWarningRef.current = onSplitWarning;
 
   // Fetch real bootstrap data from backend
   useEffect(() => {
@@ -239,6 +244,11 @@ const BootstrapHistogram = ({
           keycloak.token,
           modelIds
         );
+        if (!cancelled && onSplitWarningRef.current)
+          onSplitWarningRef.current(
+            modelIds,
+            (result.warnings && result.warnings.different_split_model_ids) || []
+          );
         // Convert backend p_values to one entry per model pair
         const pValueList = [];
         for (let i = 0; i < modelIds.length; i++) {
@@ -256,8 +266,13 @@ const BootstrapHistogram = ({
         }
         if (!cancelled) setPValues(pValueList);
       } catch (err) {
+        // Keep the backend's reason (e.g. models of different setups)
         if (!cancelled)
-          setPValuesError('Failed to fetch p-values from backend');
+          setPValuesError(
+            `Failed to fetch p-values from backend${
+              err && err.message ? `: ${err.message}` : ''
+            }`
+          );
       } finally {
         if (!cancelled) setPValuesLoading(false);
       }

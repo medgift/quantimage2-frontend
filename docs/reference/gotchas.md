@@ -79,7 +79,7 @@ worker.onmessage = (e) => { ... };
 1. User selects features in `Visualisation.js` (heatmap or tree)
 2. Clicks "Save as Collection"
 3. Backend creates `FeatureCollection` row with `feature_ids` (JSON array of feature ID strings)
-4. Frontend navigates to `/features/:albumID/collection/:collectionID/:tab`
+4. Frontend navigates to `/features/:albumID/setup/:setupID/collection/:collectionID/:tab` (collections belong to a locked analysis setup; `saveCollectionNew` sends `setupID`)
 5. All subsequent operations (labeling, training) use only the selected features
 
 **Collection object:**
