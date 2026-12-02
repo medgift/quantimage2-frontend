@@ -57,6 +57,7 @@ import {
 import { COMMON_CHART_OPTIONS } from './assets/charts/common';
 import './Visualisation.css';
 import ListValues from './components/ListValues';
+import { fdrSelectionStep } from './utils/fdr-selection';
 import FeatureSelection from './components/FeatureSelection';
 import ErrorBoundary from './utils/ErrorBoundary';
 import UndoButton from './components/UndoButton';
@@ -194,6 +195,8 @@ export default function Visualisation({
   // of the run that counts as done; the history entries it produced carry it.
   const fdrRequestRef = useRef(0);
   const fdrRunRef = useRef(null);
+  // q-value index whose list the selection holds (null: FDR applied nothing)
+  const appliedFdrIndexRef = useRef(null);
 
   const fdrIndexRef = useRef(fdrIndex);
 
@@ -223,6 +226,7 @@ export default function Visualisation({
     setFdrError(null);
     setFdrNotice(null);
     setFdrSelectionRequest(null);
+    appliedFdrIndexRef.current = null;
     if (allowRerun) {
       fdrRunRef.current = null;
       setHasRunFdr(false);
@@ -1270,7 +1274,6 @@ export default function Visualisation({
         fdrRunRef.current = requestID;
         setFdrResults(results);
         setIsFdrFinished(true);
-        setHasRunFdr(true);
         setFdrSelectionRequest({ index: DEFAULT_FDR_INDEX });
       } catch (err) {
         if (requestID !== fdrRequestRef.current) return;
@@ -1330,43 +1333,33 @@ export default function Visualisation({
       return;
     appliedFdrSelectionRef.current = fdrSelectionRequest;
 
-    const { index } = fdrSelectionRequest;
-    const fdrData = fdrResults[index];
-    if (!fdrData) return;
+    const step = fdrSelectionStep(
+      fdrResults,
+      fdrSelectionRequest.index,
+      appliedFdrIndexRef.current,
+      FDR_THRESHOLDS_LIST
+    );
+    if (step.type === 'none') return;
 
-    // An empty list would deselect every feature: keep the selection instead.
-    if (fdrData.features.length === 0) {
-      // The response only lists features that passed, so an empty list at
-      // every q-value can also mean that no feature could be tested.
-      if (fdrResults.every((result) => result.features.length === 0)) {
-        setFdrNotice(
-          `No feature passes FDR at any q-value up to ${
-            FDR_THRESHOLDS_LIST[FDR_THRESHOLDS_LIST.length - 1]
-          }, so the selection is unchanged. Either no feature is linked to the outcome, ` +
-            `or none could be tested with it: for example fewer than 3 events, ` +
-            `a class with fewer than 3 patients, or outcome values that are not numbers.`
-        );
-        return;
-      }
-      setFdrNotice(
-        `No feature passes at q = ${FDR_THRESHOLDS_LIST[index]}. Try a higher q-value in the advanced results.`
-      );
-      setShowAdvancedFdr(true);
+    // Nothing passes there: the selection stays, and so does the slider
+    if (step.type === 'keep') {
+      setFdrNotice(step.notice);
+      if (step.showAdvanced) setShowAdvancedFdr(true);
+      setFdrIndex(step.index);
       return;
     }
 
     setFdrNotice(null);
+    appliedFdrIndexRef.current = step.index;
+    // FDR counts as run once it has changed the selection (Undo goes back)
+    setHasRunFdr(true);
     pendingSelectionSourceRef.current = {
       type: 'fdr',
-      index,
+      index: step.index,
       run: fdrRunRef.current,
     };
     setSelected(
-      getNodeIDsFromFeatureIDs(
-        fdrData.features.map((f) => f.feature),
-        leafItems,
-        nodeIDToNodeMap
-      )
+      getNodeIDsFromFeatureIDs(step.featureIDs, leafItems, nodeIDToNodeMap)
     );
   }, [
     fdrSelectionRequest,
@@ -1455,6 +1448,10 @@ export default function Visualisation({
     if (previous?.fdrIndex !== undefined) {
       setFdrIndex(previous.fdrIndex);
     }
+    // The q-value the restored selection came from, if it is this run's
+    appliedFdrIndexRef.current = isFdrRunEntry(previous)
+      ? previous.source.index
+      : historyCopy.filter(isFdrRunEntry).pop()?.source.index ?? null;
 
     // Undoing past the FDR run undoes the run too, so FDR can run again.
     const stillFromFdrRun =
