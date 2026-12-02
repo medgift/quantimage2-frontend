@@ -1,27 +1,18 @@
-// What choosing an FDR q-value does to the selection. The selection always
-// matches the slider: a q-value where no feature passes changes nothing, so
-// the slider goes back to the q-value the selection came from (if any).
+// What choosing an FDR q-value does to the selection: it becomes the list of
+// features passing at that q-value, empty included (the slider is free and
+// always matches the selection; Undo goes back to before FDR).
 //
 // results: one entry per q-value, { features: [{ feature }, ...] }
-// index: the q-value chosen; appliedIndex: the q-value currently applied, or
-// null when FDR has not changed the selection yet
-export function fdrSelectionStep(results, index, appliedIndex, thresholds) {
+export function fdrSelectionStep(results, index, thresholds) {
   const data = results && results[index];
   if (!data) return { type: 'none' };
 
-  if (data.features.length > 0)
-    return {
-      type: 'apply',
-      index,
-      featureIDs: data.features.map((f) => f.feature),
-    };
-
   // The response only lists features that passed, so an empty list at every
-  // q-value can also mean that no feature could be tested.
+  // q-value can also mean that no feature could be tested: nothing to apply,
+  // the selection is unchanged and FDR doesn't count as run.
   if (results.every((result) => result.features.length === 0))
     return {
       type: 'keep',
-      index: appliedIndex ?? index,
       notice:
         `No feature passes FDR at any q-value up to ${
           thresholds[thresholds.length - 1]
@@ -30,13 +21,13 @@ export function fdrSelectionStep(results, index, appliedIndex, thresholds) {
         `a class with fewer than 3 patients, or outcome values that are not numbers.`,
     };
 
+  const featureIDs = data.features.map((f) => f.feature);
+  if (featureIDs.length > 0) return { type: 'apply', featureIDs, notice: null };
+
   return {
-    type: 'keep',
-    index: appliedIndex ?? index,
+    type: 'apply',
+    featureIDs,
     showAdvanced: true,
-    notice:
-      appliedIndex === null || appliedIndex === undefined
-        ? `No feature passes at q = ${thresholds[index]}. Try a higher q-value in the advanced results.`
-        : `No feature passes at q = ${thresholds[index]}: the selection stays at q = ${thresholds[appliedIndex]}.`,
+    notice: `No feature passes at q = ${thresholds[index]}, so no feature is selected. Move the q-value slider higher, or use Undo to go back to the selection before FDR.`,
   };
 }

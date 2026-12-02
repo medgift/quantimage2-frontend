@@ -75,6 +75,10 @@ HighchartsHeatmap(Highcharts);
 HighchartsBoost(Highcharts);
 
 const MAX_DISPLAYED_FEATURES = 200000;
+// Two history sources from the same FDR run (slider moves)
+const isSameFdrRun = (a, b) =>
+  a?.type === 'fdr' && b?.type === 'fdr' && a.run === b.run;
+
 // Pairs correlated at or above it are redundant (one of them is dropped)
 const DEFAULT_CORRELATION_THRESHOLD = 0.8;
 const FDR_THRESHOLDS_LIST = [
@@ -195,8 +199,6 @@ export default function Visualisation({
   // of the run that counts as done; the history entries it produced carry it.
   const fdrRequestRef = useRef(0);
   const fdrRunRef = useRef(null);
-  // q-value index whose list the selection holds (null: FDR applied nothing)
-  const appliedFdrIndexRef = useRef(null);
 
   const fdrIndexRef = useRef(fdrIndex);
 
@@ -226,7 +228,6 @@ export default function Visualisation({
     setFdrError(null);
     setFdrNotice(null);
     setFdrSelectionRequest(null);
-    appliedFdrIndexRef.current = null;
     if (allowRerun) {
       fdrRunRef.current = null;
       setHasRunFdr(false);
@@ -784,6 +785,10 @@ export default function Visualisation({
             fdrIndex: fdrIndexRef.current,
           };
           pendingSelectionSourceRef.current = 'manual';
+          // Moving the FDR slider replaces the run's step instead of adding
+          // one per q-value: Undo goes straight back to before FDR
+          if (isSameFdrRun(h[h.length - 1]?.source, entry.source))
+            return [...h.slice(0, -1), entry];
           return [...h, entry];
         } else {
           return h;
@@ -1336,26 +1341,19 @@ export default function Visualisation({
     const step = fdrSelectionStep(
       fdrResults,
       fdrSelectionRequest.index,
-      appliedFdrIndexRef.current,
       FDR_THRESHOLDS_LIST
     );
     if (step.type === 'none') return;
 
-    // Nothing passes there: the selection stays, and so does the slider
-    if (step.type === 'keep') {
-      setFdrNotice(step.notice);
-      if (step.showAdvanced) setShowAdvancedFdr(true);
-      setFdrIndex(step.index);
-      return;
-    }
+    setFdrNotice(step.notice);
+    if (step.showAdvanced) setShowAdvancedFdr(true);
+    if (step.type === 'keep') return;
 
-    setFdrNotice(null);
-    appliedFdrIndexRef.current = step.index;
-    // FDR counts as run once it has changed the selection (Undo goes back)
+    // FDR counts as run once it has set the selection (Undo goes back)
     setHasRunFdr(true);
     pendingSelectionSourceRef.current = {
       type: 'fdr',
-      index: step.index,
+      index: fdrSelectionRequest.index,
       run: fdrRunRef.current,
     };
     setSelected(
@@ -1448,10 +1446,6 @@ export default function Visualisation({
     if (previous?.fdrIndex !== undefined) {
       setFdrIndex(previous.fdrIndex);
     }
-    // The q-value the restored selection came from, if it is this run's
-    appliedFdrIndexRef.current = isFdrRunEntry(previous)
-      ? previous.source.index
-      : historyCopy.filter(isFdrRunEntry).pop()?.source.index ?? null;
 
     // Undoing past the FDR run undoes the run too, so FDR can run again.
     const stillFromFdrRun =

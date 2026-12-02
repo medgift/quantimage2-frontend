@@ -12,39 +12,35 @@ const RESULTS = [
 ];
 
 describe('fdrSelectionStep', () => {
-  it('applies the list of a q-value where features pass', () => {
-    const step = fdrSelectionStep(RESULTS, 2, null, Q);
+  it('selects the list of a q-value where features pass', () => {
+    const step = fdrSelectionStep(RESULTS, 2, Q);
     expect(step.type).toBe('apply');
-    expect(step.index).toBe(2);
     expect(step.featureIDs).toHaveLength(18);
+    expect(step.notice).toBeNull();
   });
 
-  it('first run with nothing at the default q: selection and slider stay, higher q suggested', () => {
-    const step = fdrSelectionStep(RESULTS, 1, null, Q);
-    expect(step).toMatchObject({ type: 'keep', index: 1, showAdvanced: true });
+  it('selects nothing at a q-value where nothing passes, and says what to do', () => {
+    const step = fdrSelectionStep(RESULTS, 1, Q);
+    expect(step).toMatchObject({
+      type: 'apply',
+      featureIDs: [],
+      showAdvanced: true,
+    });
     expect(step.notice).toMatch('No feature passes at q = 0.05');
-    expect(step.notice).toMatch('Try a higher q-value');
+    expect(step.notice).toMatch('Undo');
   });
 
-  it('back to an empty q after applying one: the slider returns to the applied q', () => {
-    const step = fdrSelectionStep(RESULTS, 0, 2, Q);
-    expect(step).toMatchObject({ type: 'keep', index: 2 });
-    expect(step.notice).toBe(
-      'No feature passes at q = 0.01: the selection stays at q = 0.1.'
-    );
-  });
-
-  it('nothing at any q-value: explains why, selection unchanged', () => {
+  it('nothing at any q-value: selection unchanged, explains why', () => {
     const empty = Q.map(() => ({ features: [] }));
-    const step = fdrSelectionStep(empty, 1, null, Q);
-    expect(step).toMatchObject({ type: 'keep', index: 1 });
+    const step = fdrSelectionStep(empty, 1, Q);
+    expect(step.type).toBe('keep');
     expect(step.notice).toMatch(
       'No feature passes FDR at any q-value up to 0.2'
     );
   });
 
   it('does nothing without results for that q-value', () => {
-    expect(fdrSelectionStep([], 1, null, Q)).toEqual({ type: 'none' });
-    expect(fdrSelectionStep(null, 1, null, Q)).toEqual({ type: 'none' });
+    expect(fdrSelectionStep([], 1, Q)).toEqual({ type: 'none' });
+    expect(fdrSelectionStep(null, 1, Q)).toEqual({ type: 'none' });
   });
 });
