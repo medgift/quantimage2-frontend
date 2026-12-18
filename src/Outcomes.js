@@ -2,6 +2,7 @@ import {
   Alert,
   Button,
   Form,
+  FormFeedback,
   FormGroup,
   FormText,
   Input,
@@ -22,6 +23,7 @@ import { useKeycloak } from '@react-keycloak/web';
 import { useAlert } from 'react-alert';
 import MyModal from './components/MyModal';
 import { validateLabelFile } from './utils/feature-utils.js';
+import { outcomeNamed } from './utils/outcomes';
 
 const areAllDefaultValues = (outcomes) => {
   if (!outcomes || outcomes.length === 0) return false;
@@ -125,9 +127,21 @@ export default function Outcomes({
     });
   };
 
+  // Outcomes are shared by the album's extractions: one name, one outcome
+  const duplicateOutcome = outcomeModalOpen
+    ? outcomeNamed(
+        labelCategories,
+        newOutcomeName,
+        isEditingOutcome && selectedLabelCategory
+          ? selectedLabelCategory.id
+          : null
+      )
+    : null;
+
   // Handle create outcome form submission
   const handleCreateOutcomeSubmit = async (e) => {
     e.preventDefault();
+    if (duplicateOutcome) return;
 
     try {
       let newLabelCategory = await Backend.saveLabelCategory(
@@ -150,6 +164,7 @@ export default function Outcomes({
 
   const handleEditOutcomeSubmit = async (e) => {
     e.preventDefault();
+    if (duplicateOutcome) return;
 
     let updatedLabelCategory;
     try {
@@ -388,8 +403,14 @@ export default function Outcomes({
               placeholder="Outcome Name"
               required
               value={newOutcomeName}
+              invalid={!!duplicateOutcome}
               onChange={handleOutcomeNameChange}
             />
+            <FormFeedback>
+              An outcome named "{duplicateOutcome && duplicateOutcome.name}"
+              already exists
+              {isEditingOutcome ? '.' : ': select it in the list instead.'}
+            </FormFeedback>
           </FormGroup>
           <FormGroup>
             <Label for="newOutcomeType">Outcome Type</Label>
@@ -412,7 +433,7 @@ export default function Outcomes({
               survival tasks.
             </FormText>
           </FormGroup>
-          <Button color="primary" type="submit">
+          <Button color="primary" type="submit" disabled={!!duplicateOutcome}>
             {isEditingOutcome ? 'Save Outcome' : 'Create New Outcome'}
           </Button>
         </Form>

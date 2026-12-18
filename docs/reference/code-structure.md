@@ -99,7 +99,7 @@ const isAdmin =
 | `saveLabels(token, labelCategoryID, labelMap, posLabel)` | `POST /labels/:id` | Save patient outcome labels |
 | `models(token, albumID, setupID?)` | `GET /models/:albumID[?setup_id=]` | Get trained ML models (of a setup) |
 | `trainModel(token, extractionID, collectionID, setupID, studies, album, modalities, rois)` | `POST /models/:albumID` | Trigger model training with `setup-id` (returns `training-id`) |
-| `setupsByAlbum` / `setupsByExtraction` / `createSetup` / `setup` / `updateSetup` / `lockSetup` / `copySetup` / `deleteSetup` | `/analysis-setups/...` | Analysis setups (outcome + split); lock errors carry `error.details` |
+| `setupsByAlbum` / `setupsByExtraction` / `createSetup` / `setup` / `updateSetup` / `lockSetup` / `copySetup` / `deleteSetup` | `/analysis-setups/...` | Analysis setups (outcome + split); lock errors carry `error.details`; `deleteSetup(token, id, { deleteOutcome })` adds `?delete_outcome=true` |
 | `copyCollection(token, collectionID, setupID)` | `POST /feature-collections/:id/copy` | Copy a collection into another locked setup |
 | `collections(token, extractionID)` | `GET /feature-collections` | Get feature subsets (collections) |
 | `deleteCollection(token, collectionID)` | `DELETE /feature-collections/:id` | Delete feature subset |

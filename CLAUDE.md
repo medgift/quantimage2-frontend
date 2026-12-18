@@ -49,6 +49,7 @@ src/
 │   ├── clinical-feature-id.js  builds/parses `<file_id>::<name>` clinical IDs
 │   ├── setups.js           buildFeaturesPath, setupLandingPath, groupSetups, defaultSetup, splitKey
 │   ├── outcome-counts.js   label counts of an outcome (per class / Events-Censored)
+│   ├── outcomes.js         outcome label status, grouping by setup use, duplicate names
 │   └── multipart-parser.js parses /extractions/:id/feature-details (tabular + chart)
 ├── components/          Reusable widgets (FeatureTable, FilterTree, ClinicalFeatureTable, etc.)
 ├── Features.js          Hub page, scoped to an analysis setup (`/features/:albumID/setup/:setupID/...`): tabs `overview / table / setup / clinical-features / visualize / train / models`

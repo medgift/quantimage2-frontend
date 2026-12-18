@@ -1,13 +1,29 @@
 import React, { useState } from 'react';
-import { Button, Form, FormGroup, Input, Label } from 'reactstrap';
+import {
+  Button,
+  Form,
+  FormFeedback,
+  FormGroup,
+  Input,
+  Label,
+} from 'reactstrap';
 import { useKeycloak } from '@react-keycloak/web';
 import { useAlert } from 'react-alert';
 
 import Backend from '../services/backend';
 import MyModal from './MyModal';
 import { MODEL_TYPES } from '../config/constants';
+import {
+  groupOutcomesByUse,
+  labelStatus,
+  outcomeNamed,
+} from '../utils/outcomes';
 
 const NEW_OUTCOME = 'new';
+
+// e.g. "clas (Classification) — 21/21 labelled"
+const outcomeOption = (category) =>
+  `${category.name} (${category.label_type}) — ${labelStatus(category)}`;
 
 // Creates a draft setup on the extraction, with an existing or a new outcome
 export default function NewSetupModal({
@@ -17,6 +33,7 @@ export default function NewSetupModal({
   extractionID,
   labelCategories,
   setLabelCategories,
+  setups,
   onCreated,
 }) {
   const { keycloak } = useKeycloak();
@@ -32,6 +49,11 @@ export default function NewSetupModal({
 
   const categories = labelCategories || [];
   const creatingOutcome = outcomeID === NEW_OUTCOME || categories.length === 0;
+  // Outcomes are shared by the album's extractions: one name, one outcome
+  const duplicateOutcome = creatingOutcome
+    ? outcomeNamed(categories, newOutcomeName)
+    : null;
+  const { used, other } = groupOutcomesByUse(categories, setups);
 
   const reset = () => {
     setName('');
@@ -47,7 +69,9 @@ export default function NewSetupModal({
 
   const canSave =
     name.trim() !== '' &&
-    (creatingOutcome ? newOutcomeName.trim() !== '' : outcomeID !== '') &&
+    (creatingOutcome
+      ? newOutcomeName.trim() !== '' && !duplicateOutcome
+      : outcomeID !== '') &&
     !isSaving;
 
   const handleSubmit = async (e) => {
@@ -108,11 +132,26 @@ export default function NewSetupModal({
               onChange={(e) => setOutcomeID(e.target.value)}
             >
               <option value="">Select an outcome…</option>
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name} ({c.label_type})
-                </option>
-              ))}
+              {used.length > 0 && (
+                <optgroup label="Used by setups of this extraction">
+                  {used.map(({ category, setupNames }) => (
+                    <option key={category.id} value={category.id}>
+                      {`${outcomeOption(category)} · ${setupNames.join(', ')}`}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {other.length > 0 && (
+                <optgroup
+                  label={used.length > 0 ? 'Other outcomes' : 'Outcomes'}
+                >
+                  {other.map(({ category }) => (
+                    <option key={category.id} value={category.id}>
+                      {outcomeOption(category)}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
               <option value={NEW_OUTCOME}>+ Create a new outcome</option>
             </Input>
           </FormGroup>
@@ -126,8 +165,13 @@ export default function NewSetupModal({
                 type="text"
                 placeholder="Outcome name"
                 value={newOutcomeName}
+                invalid={!!duplicateOutcome}
                 onChange={(e) => setNewOutcomeName(e.target.value)}
               />
+              <FormFeedback>
+                An outcome named "{duplicateOutcome && duplicateOutcome.name}"
+                already exists: pick it from the list above.
+              </FormFeedback>
             </FormGroup>
             <FormGroup>
               <Label for="new-setup-outcome-type">Outcome type</Label>

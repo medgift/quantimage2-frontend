@@ -65,6 +65,7 @@ import useExitPrompt from './utils/useExitPrompt';
 import { TrainingContext, TRAINING_STATES } from './context/TrainingContext';
 import SetupSelection from './components/SetupSelection';
 import SetupPanel, { SetupGuide } from './components/SetupPanel';
+import { labelledCount } from './utils/outcomes';
 import NewSetupModal from './components/NewSetupModal';
 import CopySetupModal from './components/CopySetupModal';
 import CopyCollectionModal from './components/CopyCollectionModal';
@@ -1083,11 +1084,41 @@ function Features() {
     openSetup(setup);
   };
 
-  const handleSetupDeleted = (deleted) => {
+  // outcome: { outcomeDeleted } when deleting the outcome too was asked for
+  const handleSetupDeleted = (deleted, outcome) => {
     const remaining = setups.filter((s) => s.id !== deleted.id);
     setSetups(remaining);
+    const outcomeDeleted = outcome ? outcome.outcomeDeleted : undefined;
+    if (outcomeDeleted)
+      setLabelCategories((categories) =>
+        (categories || []).filter((c) => c.id !== deleted.label_category_id)
+      );
+    else if (outcomeDeleted === false)
+      // Asked for, but a setup of another extraction or a model still uses it
+      alert.info('The outcome was kept: another setup or model still uses it.');
     openSetup(defaultSetup(remaining, featureExtractionID));
   };
+
+  // The current setup's outcome, if no other setup of the extraction uses it:
+  // deleting the setup can delete it too (the backend checks every extraction)
+  const deletableOutcome = useMemo(() => {
+    if (!currentSetup || !currentSetup.label_category_id || !setups)
+      return null;
+    const category = (labelCategories || []).find(
+      (c) => c.id === currentSetup.label_category_id
+    );
+    if (!category) return null;
+    const usedElsewhere = setups.some(
+      (s) =>
+        s.id !== currentSetup.id &&
+        s.label_category_id === currentSetup.label_category_id
+    );
+    if (usedElsewhere) return null;
+    return {
+      name: category.name,
+      hasLabels: labelledCount(category).labelled > 0,
+    };
+  }, [currentSetup, setups, labelCategories]);
 
   // Saved from the Train tab: train on it from its own Train tab
   const handleCollectionSavedFromTrain = (newCollection) => {
@@ -1468,6 +1499,7 @@ function Features() {
                       }
                       onSetupChange={handleSetupChange}
                       onSetupDeleted={handleSetupDeleted}
+                      deletableOutcome={deletableOutcome}
                       onCopyInPlace={(setup) =>
                         setCopySetupState({ isOpen: true, source: setup })
                       }
@@ -1628,6 +1660,7 @@ function Features() {
         extractionID={featureExtractionID}
         labelCategories={labelCategories}
         setLabelCategories={setLabelCategories}
+        setups={setups}
         onCreated={handleSetupCreated}
       />
       <CopySetupModal

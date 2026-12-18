@@ -1,5 +1,15 @@
 import React, { useState } from 'react';
-import { Alert, Button, Card, CardBody, Collapse, Table } from 'reactstrap';
+import {
+  Alert,
+  Button,
+  Card,
+  CardBody,
+  Collapse,
+  FormGroup,
+  Input,
+  Label,
+  Table,
+} from 'reactstrap';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { useKeycloak } from '@react-keycloak/web';
 import { useAlert } from 'react-alert';
@@ -18,6 +28,7 @@ export default function SetupPanel({
   onSetupChange,
   onSetupDeleted,
   onCopyInPlace,
+  deletableOutcome,
 }) {
   const { keycloak } = useKeycloak();
   const alert = useAlert();
@@ -29,6 +40,7 @@ export default function SetupPanel({
 
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteOutcome, setDeleteOutcome] = useState(false);
 
   if (!setup) return <SetupGuide />;
 
@@ -66,9 +78,25 @@ export default function SetupPanel({
   const handleDeleteConfirm = async () => {
     setIsDeleting(true);
     try {
-      await Backend.deleteSetup(keycloak.token, setup.id);
-      setIsDeleteModalOpen(false);
-      onSetupDeleted(setup);
+      const withOutcome = !!deletableOutcome && deleteOutcome;
+      if (withOutcome) {
+        const result = await Backend.deleteSetup(keycloak.token, setup.id, {
+          deleteOutcome: true,
+        });
+        setIsDeleteModalOpen(false);
+        // deleted.outcome: false when something else still uses the outcome
+        onSetupDeleted(setup, {
+          outcomeDeleted: !!(
+            result &&
+            result.deleted &&
+            result.deleted.outcome
+          ),
+        });
+      } else {
+        await Backend.deleteSetup(keycloak.token, setup.id);
+        setIsDeleteModalOpen(false);
+        onSetupDeleted(setup);
+      }
     } catch (err) {
       alert.error(err.message);
     } finally {
@@ -150,7 +178,13 @@ export default function SetupPanel({
               color="danger"
               outline
               size={draft ? undefined : 'sm'}
-              onClick={() => setIsDeleteModalOpen(true)}
+              onClick={() => {
+                // Ticked by default only when no label would be lost
+                setDeleteOutcome(
+                  !!deletableOutcome && !deletableOutcome.hasLabels
+                );
+                setIsDeleteModalOpen(true);
+              }}
             >
               Delete setup
             </Button>
@@ -201,6 +235,20 @@ export default function SetupPanel({
           This deletes the setup with its {setup.n_collections} collections and{' '}
           {setup.n_models} models. It can't be undone.
         </p>
+        {deletableOutcome && (
+          <FormGroup check className="text-left mb-3">
+            <Label check>
+              <Input
+                type="checkbox"
+                checked={deleteOutcome}
+                onChange={(e) => setDeleteOutcome(e.target.checked)}
+              />{' '}
+              Also delete the outcome "{deletableOutcome.name}" (no other setup
+              uses it)
+              {deletableOutcome.hasLabels && ', with its labels'}
+            </Label>
+          </FormGroup>
+        )}
         <Button
           color="secondary"
           className="mr-2"

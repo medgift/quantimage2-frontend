@@ -984,6 +984,79 @@ describe('Features – create / copy / delete setups', () => {
     );
   });
 
+  it('deleting the only setup of an outcome can delete the outcome too', async () => {
+    setupsResponse = [LOCKED];
+    Backend.deleteSetup.mockResolvedValue({
+      deleted: { collections: 1, models: 2, outcome: true },
+    });
+    const utils = renderAt('/features/A1/setup/13/setup');
+    await waitForPage(utils);
+    await wait(() => expect(utils.getByText('Delete setup')).toBeTruthy());
+    fireEvent.click(utils.getByText('Delete setup'));
+    await wait(() =>
+      expect(
+        utils.getByText(/Also delete the outcome "Recurrence"/)
+      ).toBeTruthy()
+    );
+    // It has labels: not ticked by default
+    const checkbox = document.body.querySelector('.modal input[type=checkbox]');
+    expect(checkbox.checked).toBe(false);
+    fireEvent.click(checkbox);
+    fireEvent.click(utils.getByText('Delete'));
+
+    await wait(() =>
+      expect(Backend.deleteSetup).toHaveBeenCalledWith('tok', 13, {
+        deleteOutcome: true,
+      })
+    );
+    await wait(() => expect(locationOf(utils)).toBe('/features/A1/setups'));
+    // Gone from the New setup outcome list
+    fireEvent.click(
+      [...utils.container.querySelectorAll('button')].find(
+        (b) => b.textContent.trim() === 'New setup'
+      )
+    );
+    await wait(() =>
+      expect(document.body.querySelector('#new-setup-outcome')).not.toBeNull()
+    );
+    const options = [
+      ...document.body.querySelectorAll('#new-setup-outcome option'),
+    ].map((o) => o.textContent);
+    expect(options.some((o) => o.startsWith('Recurrence'))).toBe(false);
+    expect(options.some((o) => o.startsWith('Survival thing'))).toBe(true);
+  });
+
+  it('a setup whose outcome another setup uses offers no outcome deletion', async () => {
+    setupsResponse = [LOCKED, { ...DRAFT, label_category_id: 3 }];
+    const utils = renderAt('/features/A1/setup/13/setup');
+    await waitForPage(utils);
+    await wait(() => expect(utils.getByText('Delete setup')).toBeTruthy());
+    fireEvent.click(utils.getByText('Delete setup'));
+    await wait(() => expect(utils.getByText('Delete')).toBeTruthy());
+
+    expect(utils.queryByText(/Also delete the outcome/)).toBeNull();
+  });
+
+  it('an outcome kept by the backend is reported', async () => {
+    setupsResponse = [LOCKED];
+    Backend.deleteSetup.mockResolvedValue({
+      deleted: { collections: 0, models: 0, outcome: false },
+    });
+    const utils = renderAt('/features/A1/setup/13/setup');
+    await waitForPage(utils);
+    await wait(() => expect(utils.getByText('Delete setup')).toBeTruthy());
+    fireEvent.click(utils.getByText('Delete setup'));
+    await wait(() => expect(utils.getByText('Delete')).toBeTruthy());
+    fireEvent.click(document.body.querySelector('.modal input[type=checkbox]'));
+    fireEvent.click(utils.getByText('Delete'));
+
+    await wait(() =>
+      expect(mockAlert.info).toHaveBeenCalledWith(
+        expect.stringContaining('The outcome was kept')
+      )
+    );
+  });
+
   it('a rejected delete is alerted and nothing moves', async () => {
     Backend.deleteSetup.mockRejectedValue(
       new Error('Analysis setup 13 not found')

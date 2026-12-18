@@ -877,8 +877,11 @@ class Backend {
     });
   }
 
-  async deleteSetup(token, setupID) {
-    return await request(`${endpoints.analysisSetups}/${setupID}`, {
+  // deleteOutcome: also delete the setup's outcome if nothing else uses it
+  // (the response's deleted.outcome says whether it was deleted)
+  async deleteSetup(token, setupID, { deleteOutcome = false } = {}) {
+    const query = deleteOutcome ? '?delete_outcome=true' : '';
+    return await request(`${endpoints.analysisSetups}/${setupID}${query}`, {
       method: 'DELETE',
       token,
     });
