@@ -371,8 +371,9 @@ describe('Features – setup from the URL', () => {
     const utils = renderAt('/features/A1/setup/999/overview');
     await waitForPage(utils);
 
+    // Opened like any setup: the default (DRAFT) on its setup tab
     await wait(() =>
-      expect(locationOf(utils)).toBe('/features/A1/setup/12/overview')
+      expect(locationOf(utils)).toBe('/features/A1/setup/12/setup')
     );
     expect(mockAlert.error).toHaveBeenCalledWith(
       expect.stringContaining('999')
@@ -482,7 +483,12 @@ describe('Features – tab gating', () => {
       expect(item.querySelector('.nav-link').className).toContain('disabled');
     }
     // Allowed tabs are not disabled
-    for (const label of ['Overview', 'Feature Table', 'Setup', 'Clinical'])
+    for (const label of [
+      'Overview',
+      'Feature Table',
+      'Outcome & Data Split',
+      'Clinical',
+    ])
       expect(tabItem(utils.container, label).getAttribute('title')).toBeNull();
 
     fireEvent.click(tabLink(utils.container, 'Model Training'));
@@ -526,7 +532,7 @@ describe('Features – tab gating', () => {
       tabItem(utils.container, 'Feature Table').getAttribute('title')
     ).toBeNull();
     for (const label of [
-      'Setup',
+      'Outcome & Data Split',
       'Clinical',
       'Feature Selection',
       'Model Training',
@@ -537,7 +543,7 @@ describe('Features – tab gating', () => {
       );
     }
     fireEvent.click(tabLink(utils.container, 'Model Training'));
-    fireEvent.click(tabLink(utils.container, 'Setup'));
+    fireEvent.click(tabLink(utils.container, 'Outcome & Data Split'));
     expect(locationOf(utils)).toBe('/features/A1/setup/15/overview');
     expect(utils.queryByText('Lock setup')).toBeNull();
     expect(utils.queryByTestId('visualisation-stub')).toBeNull();
@@ -567,7 +573,7 @@ describe('Features – tab gating', () => {
     for (const label of [
       'Overview',
       'Feature Table',
-      'Setup',
+      'Outcome & Data Split',
       'Clinical',
       'Feature Selection',
       'Model Training',
@@ -589,7 +595,9 @@ describe('Features – tab gating', () => {
     await wait(() =>
       expect(utils.getByText(/No analysis setup yet/)).toBeTruthy()
     );
-    expect(tabItem(utils.container, 'Setup').getAttribute('title')).toBeNull();
+    expect(
+      tabItem(utils.container, 'Outcome & Data Split').getAttribute('title')
+    ).toBeNull();
     expect(
       tabItem(utils.container, 'Overview').getAttribute('title')
     ).toBeNull();
@@ -1011,7 +1019,7 @@ describe('Features – create / copy / delete setups', () => {
         '/features/A1/setup/13/collection/77/train'
       )
     );
-    fireEvent.click(tabLink(utils.container, 'Setup'));
+    fireEvent.click(tabLink(utils.container, 'Outcome & Data Split'));
     await wait(() => expect(utils.getByText('Delete setup')).toBeTruthy());
     fireEvent.click(utils.getByText('Delete setup'));
     await wait(() => expect(utils.getByText(/collections and/)).toBeTruthy());

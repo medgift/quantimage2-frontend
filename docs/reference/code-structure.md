@@ -63,7 +63,7 @@ socket.on(SOCKETIO_MESSAGES.CONNECT, () => {
 | `/dashboard` | `Dashboard` | Yes | Album list + extraction status |
 | `/features/:albumID/setup/:setupID/:tab` | `Features` | Yes | Analysis setup: labeling, split, selection, training, evaluation |
 | `/features/:albumID/setup/:setupID/collection/:collectionID/:tab` | `Features` | Yes | Feature subset (collection) of the setup |
-| `/features/:albumID/setups` | `Features` | Yes | No setup yet (Setup tab empty state) |
+| `/features/:albumID/setups` | `Features` | Yes | No setup yet (Outcome & Data Split tab empty state) |
 | `/features/:albumID/setups/:tab` | `Features` | Yes | No setup yet: Overview / Feature Table (`NO_SETUP_TABS`) |
 | `/features/:albumID/:tab`, `/features/:albumID/collection/:collectionID/:tab`, `/models/:albumID` | `FeaturesRedirect` | Yes | Old URLs → default setup of the latest extraction |
 | `/study/:studyUID` | `Study` | Yes | DICOM study metadata viewer |

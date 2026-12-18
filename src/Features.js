@@ -64,7 +64,7 @@ import { UnlabelledPatientsTitle } from './components/UnlabelledPatientsTitle';
 import useExitPrompt from './utils/useExitPrompt';
 import { TrainingContext, TRAINING_STATES } from './context/TrainingContext';
 import SetupSelection from './components/SetupSelection';
-import SetupPanel from './components/SetupPanel';
+import SetupPanel, { SetupGuide } from './components/SetupPanel';
 import NewSetupModal from './components/NewSetupModal';
 import CopySetupModal from './components/CopySetupModal';
 import CopyCollectionModal from './components/CopyCollectionModal';
@@ -587,10 +587,7 @@ function Features() {
     if (setups && setupID && !currentSetup) {
       alertRef.current.error(`Analysis setup ${setupID} not found`);
       const fallback = defaultSetup(setups, featureExtractionID);
-      navigate(
-        buildFeaturesPath({ albumID, setupID: fallback ? fallback.id : null }),
-        { replace: true }
-      );
+      navigate(setupLandingPath(albumID, fallback), { replace: true });
     }
   }, [setups, setupID, currentSetup, featureExtractionID, albumID, navigate]);
 
@@ -1204,7 +1201,7 @@ function Features() {
                     }}
                   >
                     {getTabSymbol()}
-                    Setup
+                    Outcome & Data Split
                     {currentSetup &&
                       !setupIsUnassigned &&
                       ` (${currentSetup.name}${
@@ -1399,6 +1396,8 @@ function Features() {
                   )}
                 </TabPane>
                 <TabPane tabId="setup">
+                  {/* No setup yet: why a setup is needed, above the buttons */}
+                  {tab === 'setup' && !setupID && <SetupGuide />}
                   {tab === 'setup' && (
                     <div className="d-flex justify-content-center mb-4">
                       <Button
@@ -1418,7 +1417,7 @@ function Features() {
                       </Button>
                     </div>
                   )}
-                  {tab === 'setup' && (
+                  {tab === 'setup' && panelSetup && (
                     <SetupPanel
                       setup={panelSetup}
                       labelCounts={labelCounts}

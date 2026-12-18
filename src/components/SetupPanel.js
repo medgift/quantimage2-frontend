@@ -30,14 +30,7 @@ export default function SetupPanel({
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
 
-  if (!setup)
-    return (
-      <Alert color="info">
-        No analysis setup yet. Create one with <strong>New setup</strong> (an
-        outcome + its labels + a data split), or copy one from another
-        extraction with <strong>Copy setup…</strong>.
-      </Alert>
-    );
+  if (!setup) return <SetupGuide />;
 
   const draft = isDraft(setup);
   const unassigned = isUnassigned(setup);
@@ -125,9 +118,10 @@ export default function SetupPanel({
         {draft && (
           <>
             <Alert color="info">
-              This setup is a <strong>draft</strong>: choose its outcome, labels
-              and data split, then lock it to create collections and train
-              models.
+              This setup is a <strong>draft</strong>: choose its outcome and
+              labels, then its data split. Lock it when they are final: Feature
+              Selection, Model Training and Model Evaluation open once the setup
+              is locked.
             </Alert>
             {draftContent}
           </>
@@ -227,6 +221,53 @@ export default function SetupPanel({
 }
 
 // Read-only summary of a locked (or legacy) setup
+// Empty state of the Outcome & Data Split tab: why a setup is needed and
+// the steps to make one (the New setup / Copy setup… buttons follow it)
+export function SetupGuide() {
+  return (
+    <Card className="setup-guide mx-auto mb-4" style={{ maxWidth: 720 }}>
+      <CardBody className="text-left">
+        <h5 className="text-center">No analysis setup yet.</h5>
+        <p>
+          Your features describe the patients' images. To build models,
+          QuantImage also needs to know <strong>what to predict</strong> and{' '}
+          <strong>how to test the models fairly</strong>. An analysis setup
+          holds both, in three steps:
+        </p>
+        <ol>
+          <li className="mb-2">
+            <strong>Outcome and labels</strong>: what the model predicts, with
+            one label per patient. Either a binary classification (two classes)
+            or a survival analysis (time + event).
+          </li>
+          <li className="mb-2">
+            <strong>Data split</strong>: which patients train the model and
+            which are kept aside to test it. Test patients are never seen during
+            training, so their score shows how the model does on new patients.
+            You can also use all patients with cross-validation.
+          </li>
+          <li className="mb-2">
+            <strong>Lock the setup</strong>: this freezes the labels and the
+            split. Every collection and model you make afterwards uses this same
+            outcome and split, so their results can be compared. Feature
+            Selection, Model Training and Model Evaluation open once the setup
+            is locked.
+          </li>
+        </ol>
+        <p className="mb-2">
+          <strong>New setup</strong> starts from scratch.{' '}
+          <strong>Copy setup…</strong> reuses an outcome, labels and split you
+          already made for another extraction of this album.
+        </p>
+        <p className="text-muted small text-center mb-0">
+          Need a different outcome or split later? Create another setup. Each
+          one keeps its own collections and models.
+        </p>
+      </CardBody>
+    </Card>
+  );
+}
+
 export function SetupSummary({ setup, labelCounts, onCopyInPlace }) {
   const [showPatients, setShowPatients] = useState(false);
 
