@@ -1472,6 +1472,9 @@ function Features() {
                               setFeaturesChart={setFeaturesChart}
                               updateSetup={updateSetupFields}
                               labelsLocked={!!selectedLabelCategory?.locked_at}
+                              otherSetups={(setups || []).filter(
+                                (s) => String(s.id) !== setupID
+                              )}
                             />
                             <hr />
                             <DataSplitting

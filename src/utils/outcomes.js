@@ -39,6 +39,14 @@ export function labelStatus(category) {
   return labelled === 0 ? 'no labels yet' : `${labelled}/${total} labelled`;
 }
 
+// e.g. "clas (Classification) — 21/21 labelled · clas 80/20"
+export function outcomeOptionLabel(category, setupNames = []) {
+  const label = `${category.name} (${category.label_type}) — ${labelStatus(
+    category
+  )}`;
+  return setupNames.length > 0 ? `${label} · ${setupNames.join(', ')}` : label;
+}
+
 // Outcomes used by the given setups first (with their setup names), then
 // the others; each group keeps the outcomes' order
 export function groupOutcomesByUse(categories, setups) {

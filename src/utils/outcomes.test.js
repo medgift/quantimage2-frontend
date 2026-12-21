@@ -4,6 +4,7 @@ import {
   labelledCount,
   labelStatus,
   outcomeNamed,
+  outcomeOptionLabel,
 } from './outcomes';
 
 // constants.js pulls in feature-utils, which needs csv-parse
@@ -95,5 +96,25 @@ describe('outcomeNamed', () => {
   it('returns null for an empty or a new name', () => {
     expect(outcomeNamed(categories, '  ')).toBeNull();
     expect(outcomeNamed(categories, 'survival')).toBeNull();
+  });
+});
+
+describe('outcomeOptionLabel', () => {
+  const category = {
+    name: 'hpv',
+    label_type: 'Classification',
+    labels: [{ patient_id: 'P1', label_content: { Outcome: '1' } }],
+  };
+
+  it('shows the name, type and label status', () => {
+    expect(outcomeOptionLabel(category)).toBe(
+      'hpv (Classification) — 1/1 labelled'
+    );
+  });
+
+  it('adds the setups that use it', () => {
+    expect(outcomeOptionLabel(category, ['A', 'B'])).toBe(
+      'hpv (Classification) — 1/1 labelled · A, B'
+    );
   });
 });

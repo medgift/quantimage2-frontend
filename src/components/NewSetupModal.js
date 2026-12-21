@@ -15,15 +15,11 @@ import MyModal from './MyModal';
 import { MODEL_TYPES } from '../config/constants';
 import {
   groupOutcomesByUse,
-  labelStatus,
+  outcomeOptionLabel,
   outcomeNamed,
 } from '../utils/outcomes';
 
 const NEW_OUTCOME = 'new';
-
-// e.g. "clas (Classification) — 21/21 labelled"
-const outcomeOption = (category) =>
-  `${category.name} (${category.label_type}) — ${labelStatus(category)}`;
 
 // Creates a draft setup on the extraction, with an existing or a new outcome
 export default function NewSetupModal({
@@ -136,7 +132,7 @@ export default function NewSetupModal({
                 <optgroup label="Used by setups of this extraction">
                   {used.map(({ category, setupNames }) => (
                     <option key={category.id} value={category.id}>
-                      {`${outcomeOption(category)} · ${setupNames.join(', ')}`}
+                      {outcomeOptionLabel(category, setupNames)}
                     </option>
                   ))}
                 </optgroup>
@@ -147,7 +143,7 @@ export default function NewSetupModal({
                 >
                   {other.map(({ category }) => (
                     <option key={category.id} value={category.id}>
-                      {outcomeOption(category)}
+                      {outcomeOptionLabel(category)}
                     </option>
                   ))}
                 </optgroup>

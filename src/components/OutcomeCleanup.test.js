@@ -187,6 +187,57 @@ describe('Outcomes duplicate names', () => {
   });
 });
 
+describe('Outcomes (draft editor) outcome list', () => {
+  const renderOutcomes = (otherSetups) =>
+    render(
+      <Outcomes
+        albumID="A1"
+        featureExtractionID={7}
+        isSavingLabels={false}
+        setIsSavingLabels={jest.fn()}
+        dataPoints={['P1', 'P2']}
+        outcomes={[]}
+        selectedLabelCategory={CLA}
+        labelCategories={[CLAS, SURVI, CLA]}
+        setLabelCategories={jest.fn()}
+        setFeaturesChart={jest.fn()}
+        updateSetup={jest.fn()}
+        labelsLocked={false}
+        otherSetups={otherSetups}
+      />
+    );
+  const groups = () =>
+    [...document.body.querySelectorAll('#outcomeList optgroup')].map((g) => ({
+      label: g.label,
+      options: [...g.querySelectorAll('option')].map((o) => o.textContent),
+    }));
+
+  it('groups by use by the other setups, with the label status', () => {
+    renderOutcomes([
+      { ...SETUP, id: 20, name: 'clas 80/20', label_category_id: 3 },
+    ]);
+    expect(groups()).toEqual([
+      {
+        label: 'Used by other setups of this extraction',
+        options: ['clas (Classification) — 2/2 labelled · clas 80/20'],
+      },
+      {
+        label: 'Other outcomes',
+        options: [
+          'Survi (Survival) — no labels yet',
+          'cla (Classification) — no labels yet',
+        ],
+      },
+    ]);
+    expect(document.body.querySelector('#outcomeList').value).toBe('5');
+  });
+
+  it('uses a single "Outcomes" group without other setups', () => {
+    renderOutcomes(undefined);
+    expect(groups().map((g) => g.label)).toEqual(['Outcomes']);
+  });
+});
+
 describe('SetupPanel delete with the outcome', () => {
   const renderPanel = (props = {}) => {
     const onSetupDeleted = jest.fn();

@@ -23,7 +23,11 @@ import { useKeycloak } from '@react-keycloak/web';
 import { useAlert } from 'react-alert';
 import MyModal from './components/MyModal';
 import { validateLabelFile } from './utils/feature-utils.js';
-import { outcomeNamed } from './utils/outcomes';
+import {
+  groupOutcomesByUse,
+  outcomeNamed,
+  outcomeOptionLabel,
+} from './utils/outcomes';
 
 const areAllDefaultValues = (outcomes) => {
   if (!outcomes || outcomes.length === 0) return false;
@@ -85,6 +89,8 @@ export default function Outcomes({
   setFeaturesChart,
   updateSetup,
   labelsLocked = false,
+  // The extraction's setups other than the one being edited
+  otherSetups = [],
 }) {
   const { keycloak } = useKeycloak();
   const alert = useAlert();
@@ -235,12 +241,9 @@ export default function Outcomes({
     }
   };
 
-  const classificationCategories = labelCategories.filter(
-    (c) => c.label_type === MODEL_TYPES.CLASSIFICATION
-  );
-  const survivalCategories = labelCategories.filter(
-    (c) => c.label_type === MODEL_TYPES.SURVIVAL
-  );
+  // Same layout as the New setup list: outcomes used by the extraction's
+  // other setups first, each with its label status
+  const { used, other } = groupOutcomesByUse(labelCategories, otherSetups);
 
   return (
     <>
@@ -312,20 +315,22 @@ export default function Outcomes({
                   No Outcome Selected
                 </option>
               )}
-              {classificationCategories.length > 0 && (
-                <optgroup label={MODEL_TYPES.CLASSIFICATION}>
-                  {classificationCategories.map((category) => (
+              {used.length > 0 && (
+                <optgroup label="Used by other setups of this extraction">
+                  {used.map(({ category, setupNames }) => (
                     <option key={category.id} value={category.id}>
-                      {category.name}
+                      {outcomeOptionLabel(category, setupNames)}
                     </option>
                   ))}
                 </optgroup>
               )}
-              {survivalCategories.length > 0 && (
-                <optgroup label={MODEL_TYPES.SURVIVAL}>
-                  {survivalCategories.map((category) => (
+              {other.length > 0 && (
+                <optgroup
+                  label={used.length > 0 ? 'Other outcomes' : 'Outcomes'}
+                >
+                  {other.map(({ category }) => (
                     <option key={category.id} value={category.id}>
-                      {category.name}
+                      {outcomeOptionLabel(category)}
                     </option>
                   ))}
                 </optgroup>
