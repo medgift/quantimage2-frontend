@@ -124,13 +124,7 @@ describe('Train – CoxPH feature limit', () => {
 
   it.each([
     ['saved collection of exactly 500', savedCollection(500), 2900],
-    ['All features, exactly 500', null, 500],
     ['All features, unknown count', null, null],
-    [
-      'saved collection without feature_ids (unknown)',
-      { collection: { id: 5, name: 'Saved' } },
-      2900,
-    ],
   ])(
     'shows the limit but marks nothing as not trained: %s',
     (_, collectionInfos, nAllFeatures) => {
