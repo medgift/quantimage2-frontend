@@ -76,7 +76,7 @@ const [clinicalFeaturesValues, setClinicalFeaturesValues] = useState(null);
 ### `Train.js` – Model Training Interface
 
 **Responsibilities:**
-- Displays list of algorithms (Logistic Regression, SVM, Random Forest for classification; CoxPH, CoxNet, IPC for survival)
+- Displays list of algorithms (Logistic Regression, SVM, Random Forest for classification; CoxPH, CoxNet, IPC for survival); CoxPH is marked "Not trained" above 500 features
 - Shows algorithm details (hyperparameters, references)
 - Displays training progress bar (via Socket.IO)
 - Shows element count per class/event

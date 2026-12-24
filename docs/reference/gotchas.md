@@ -175,7 +175,7 @@ function MyComponent() {
 - `random_forest` – Random Forest Classifier
 
 **Survival:**
-- `cox` – Cox Proportional Hazards
+- `cox` – Cox Proportional Hazards (only trained with ≤ 500 features: `COXPH_MAX_FEATURES` in `Train.js`, display-only, must match the one in the backend's `webapp/modeling/survival.py`)
 - `cox_elastic` – CoxNet with Elastic Net regularization
 - `ipc` – Inverse Probability Censoring with Ridge
 
