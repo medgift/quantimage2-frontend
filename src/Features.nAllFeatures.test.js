@@ -167,7 +167,7 @@ describe('Features – number of features given to Train', () => {
     }
   );
 
-  it('gives an unknown count, not a partial one, when the clinical features fail to load', async () => {
+  it('counts the radiomics features alone, as a minimum, when the clinical features fail to load', async () => {
     Backend.loadClinicalFeatureDefinitions.mockRejectedValue(
       new Error('Server down')
     );
@@ -179,6 +179,6 @@ describe('Features – number of features given to Train', () => {
       )
     );
     await wait(() => expect(mockTrainProps).not.toBeNull());
-    expect(mockTrainProps.nAllFeatures).toBeNull();
+    await wait(() => expect(mockTrainProps.nAllFeatures).toBe(3));
   });
 });

@@ -928,14 +928,14 @@ function Features() {
 
   // Number of features an "All features" training uses: the radiomics ones and
   // the album's clinical ones (the backend keeps one per name across CSVs).
-  // null while unknown.
+  // While the clinical ones are unknown (loading or failed) it is the radiomics
+  // count, a minimum. null while the radiomics ones are unknown.
   const nAllFeatures = useMemo(() => {
-    if (collectionID || !overviewFeatureIDs || !clinicalFeaturesDefinitions)
-      return null;
+    if (collectionID || !overviewFeatureIDs) return null;
 
     return (
       overviewFeatureIDs.length +
-      new Set(clinicalFeaturesDefinitions.map((d) => d.name)).size
+      new Set((clinicalFeaturesDefinitions || []).map((d) => d.name)).size
     );
   }, [collectionID, overviewFeatureIDs, clinicalFeaturesDefinitions]);
 
