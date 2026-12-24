@@ -926,6 +926,19 @@ function Features() {
     return Array.from(new Set(featuresChart.map((f) => f.FeatureID)));
   }, [collectionID, currentCollection, featuresChart]);
 
+  // Number of features an "All features" training uses: the radiomics ones and
+  // the album's clinical ones (the backend keeps one per name across CSVs).
+  // null while unknown.
+  const nAllFeatures = useMemo(() => {
+    if (collectionID || !overviewFeatureIDs || !clinicalFeaturesDefinitions)
+      return null;
+
+    return (
+      overviewFeatureIDs.length +
+      new Set(clinicalFeaturesDefinitions.map((d) => d.name)).size
+    );
+  }, [collectionID, overviewFeatureIDs, clinicalFeaturesDefinitions]);
+
   // Data splitting of the setup
   const dataSplittingType = currentSetup
     ? currentSetup.data_splitting_type
@@ -1576,6 +1589,7 @@ function Features() {
                               ? currentCollection
                               : null
                           }
+                          nAllFeatures={nAllFeatures}
                           labelCategories={labelCategories}
                           selectedLabelCategory={selectedLabelCategory}
                           metadataColumns={metadataColumns}

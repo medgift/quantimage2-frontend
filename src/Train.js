@@ -42,10 +42,16 @@ const SURVIVAL_ALGORITHMS = {
   IPC: 'ipc',
 };
 
+// The backend only trains CoxPH up to this many features (its fit time grows
+// to hours beyond that). Keep in sync with COXPH_MAX_FEATURES in the backend's
+// webapp/modeling/survival.py.
+const COXPH_MAX_FEATURES = 500;
+
 export default function Train({
   album,
   albumExtraction,
   collectionInfos,
+  nAllFeatures,
   metadataColumns,
   featureExtractionID,
   dataPoints,
@@ -83,6 +89,14 @@ export default function Train({
 
   const collectionID = collectionInfos ? collectionInfos.collection.id : null;
   const key = trainingKey(setup?.id, collectionID);
+
+  // Features of the saved collection (or All features) that will be trained
+  // on, not of the unsaved selection. Approximate: the backend counts the
+  // columns left after encoding the clinical features and dropping empty ones.
+  const nTrainingFeatures = collectionInfos
+    ? collectionInfos.collection.feature_ids?.length
+    : nAllFeatures;
+  const isCoxPHSkipped = nTrainingFeatures > COXPH_MAX_FEATURES;
   const training = registry.trainings[key];
 
   const isTraining = isTrainingActive(training);
@@ -447,10 +461,19 @@ export default function Train({
           <>
             <h5>Survival Analysis Algorithms</h5>
             <div>
-              The following survival analysis algorithms will be explored
+              {isCoxPHSkipped
+                ? 'Only the survival analysis algorithms not marked as "Not trained" will be explored'
+                : 'The following survival analysis algorithms will be explored'}
+            </div>
+            <div>
+              <small>
+                The Cox Proportional Hazards Model (without Elastic Net Penalty)
+                is only trained with {COXPH_MAX_FEATURES} features or fewer,
+                because it takes too long with more.
+              </small>
             </div>
             <ListGroup horizontal={true} className="justify-content-center">
-              <ListGroupItem>
+              <ListGroupItem className={isCoxPHSkipped ? 'bg-light' : ''}>
                 <a
                   href="https://scikit-survival.readthedocs.io/en/stable/api/generated/sksurv.linear_model.CoxPHSurvivalAnalysis.html"
                   target="_blank"
@@ -459,6 +482,12 @@ export default function Train({
                   Cox Proportional Hazards Model
                 </a>
                 <br />
+                {isCoxPHSkipped && (
+                  <div>
+                    Not trained: about {nTrainingFeatures} features &gt;{' '}
+                    {COXPH_MAX_FEATURES}
+                  </div>
+                )}
                 <Button
                   color="link"
                   onClick={() =>
