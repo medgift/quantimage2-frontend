@@ -19,7 +19,7 @@ import HighchartsBoost from 'highcharts/modules/boost';
 import HighchartsPatternFills from 'highcharts/modules/pattern-fill';
 import _ from 'lodash';
 import FilterTree from './components/FilterTree';
-import { Alert, Button, Form, FormGroup, Input, Label } from 'reactstrap';
+import { Alert, Button } from 'reactstrap';
 import { groupFeatures } from './utils/feature-naming';
 import {
   FEATURE_ID_SEPARATOR,
@@ -40,6 +40,8 @@ import {
   FEATURE_CATEGORY_ALIASES,
 } from './utils/feature-mapping';
 import MyModal from './components/MyModal';
+import SaveCollectionModal from './components/SaveCollectionModal';
+import { buildFeaturesPath } from './utils/setups';
 import {
   CLASSIFICATION_OUTCOMES,
   MODEL_TYPES,
@@ -55,6 +57,7 @@ import {
 import { COMMON_CHART_OPTIONS } from './assets/charts/common';
 import './Visualisation.css';
 import ListValues from './components/ListValues';
+import { fdrSelectionStep } from './utils/fdr-selection';
 import FeatureSelection from './components/FeatureSelection';
 import ErrorBoundary from './utils/ErrorBoundary';
 import UndoButton from './components/UndoButton';
@@ -72,7 +75,12 @@ HighchartsHeatmap(Highcharts);
 HighchartsBoost(Highcharts);
 
 const MAX_DISPLAYED_FEATURES = 200000;
-const DEFAULT_CORRELATION_THRESHOLD = 0.5;
+// Two history sources from the same FDR run (slider moves)
+const isSameFdrRun = (a, b) =>
+  a?.type === 'fdr' && b?.type === 'fdr' && a.run === b.run;
+
+// Pairs correlated at or above it are redundant (one of them is dropped)
+const DEFAULT_CORRELATION_THRESHOLD = 0.8;
 const FDR_THRESHOLDS_LIST = [
   0.01, 0.02, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9,
 ];
@@ -112,19 +120,18 @@ export default function Visualisation({
   active,
   selectedLabelCategory,
   collectionInfos,
-  album,
   featuresChart,
   outcomes,
   dataPoints,
   models,
-  dataSplittingType,
-  trainTestSplitType,
   patients,
   featureExtractionID,
   setCollections,
-  updateExtractionOrCollection,
+  updateCollection,
   hasPendingChanges,
   setHasPendingChanges,
+  setPendingFeatureIDs,
+  setup,
   clinicalFeaturesDefinitions,
   clinicalFeatureFiles,
   clinicalFeaturesError,
@@ -135,7 +142,8 @@ export default function Visualisation({
   // ...removed feature definition modal logic...
 
   // Route
-  const { albumID, collectionID } = useParams();
+  const { albumID, setupID: urlSetupID, collectionID } = useParams();
+  const setupID = setup?.id ?? urlSetupID;
 
   // Keycloak
   const { keycloak } = useKeycloak();
@@ -236,8 +244,6 @@ export default function Visualisation({
 
   // Collection creation/edition
   const [isCollectionModalOpen, setIsCollectionModalOpen] = useState(false);
-  const [isCollectionSaving, setIsCollectionSaving] = useState(false);
-  const [newCollectionName, setNewCollectionName] = useState('');
   const [isCollectionUpdating, setIsCollectionUpdating] = useState(false);
 
   // Test Patients Modal
@@ -779,6 +785,10 @@ export default function Visualisation({
             fdrIndex: fdrIndexRef.current,
           };
           pendingSelectionSourceRef.current = 'manual';
+          // Moving the FDR slider replaces the run's step instead of adding
+          // one per q-value: Undo goes straight back to before FDR
+          if (isSameFdrRun(h[h.length - 1]?.source, entry.source))
+            return [...h.slice(0, -1), entry];
           return [...h, entry];
         } else {
           return h;
@@ -823,6 +833,16 @@ export default function Visualisation({
     );
   }, [leafItems, selected]);
 
+  // Report pending changes together with the pending selection (lifted to
+  // Features.js so Model Training can offer to save it)
+  const reportPending = useCallback(
+    (pending) => {
+      setHasPendingChanges(pending);
+      setPendingFeatureIDs(pending ? [...selectedFeatureIDs] : null);
+    },
+    [setHasPendingChanges, setPendingFeatureIDs, selectedFeatureIDs]
+  );
+
   // Pending changes: in a collection, the selection differs from what was
   // saved; otherwise, not every selectable feature is selected. The saved IDs
   // are compared as the tree opened them: without repeated clinical copies or
@@ -834,19 +854,17 @@ export default function Visualisation({
       const savedSelectable = new Set(
         savedFeatureIDs.filter((id) => selectable.has(id))
       );
-      setHasPendingChanges(
+      reportPending(
         !_.isEqual([...savedSelectable].sort(), [...selectedFeatureIDs].sort())
       );
     } else {
-      setHasPendingChanges(
-        selectableFeatureIDs.length !== selectedFeatureIDs.size
-      );
+      reportPending(selectableFeatureIDs.length !== selectedFeatureIDs.size);
     }
   }, [
     savedFeatureIDs,
     selectableFeatureIDs,
     selectedFeatureIDs,
-    setHasPendingChanges,
+    reportPending,
   ]);
 
   // Calculate features to keep based on selections
@@ -1246,7 +1264,8 @@ export default function Visualisation({
           selectedLabelCategory.id,
           labels,
           finalTrainingPatients,
-          FDR_THRESHOLDS_LIST
+          FDR_THRESHOLDS_LIST,
+          setup?.id
         );
 
         if (requestID !== fdrRequestRef.current) return;
@@ -1260,7 +1279,6 @@ export default function Visualisation({
         fdrRunRef.current = requestID;
         setFdrResults(results);
         setIsFdrFinished(true);
-        setHasRunFdr(true);
         setFdrSelectionRequest({ index: DEFAULT_FDR_INDEX });
       } catch (err) {
         if (requestID !== fdrRequestRef.current) return;
@@ -1280,6 +1298,7 @@ export default function Visualisation({
     albumID,
     outcomes,
     finalTrainingPatients,
+    setup?.id,
   ]);
 
   // This component stays mounted when the outcome, its labels, the training
@@ -1319,43 +1338,26 @@ export default function Visualisation({
       return;
     appliedFdrSelectionRef.current = fdrSelectionRequest;
 
-    const { index } = fdrSelectionRequest;
-    const fdrData = fdrResults[index];
-    if (!fdrData) return;
+    const step = fdrSelectionStep(
+      fdrResults,
+      fdrSelectionRequest.index,
+      FDR_THRESHOLDS_LIST
+    );
+    if (step.type === 'none') return;
 
-    // An empty list would deselect every feature: keep the selection instead.
-    if (fdrData.features.length === 0) {
-      // The response only lists features that passed, so an empty list at
-      // every q-value can also mean that no feature could be tested.
-      if (fdrResults.every((result) => result.features.length === 0)) {
-        setFdrNotice(
-          `No feature passes FDR at any q-value up to ${
-            FDR_THRESHOLDS_LIST[FDR_THRESHOLDS_LIST.length - 1]
-          }, so the selection is unchanged. Either no feature is linked to the outcome, ` +
-            `or none could be tested with it: for example fewer than 3 events, ` +
-            `a class with fewer than 3 patients, or outcome values that are not numbers.`
-        );
-        return;
-      }
-      setFdrNotice(
-        `No feature passes at q = ${FDR_THRESHOLDS_LIST[index]}. Try a higher q-value in the advanced results.`
-      );
-      setShowAdvancedFdr(true);
-      return;
-    }
+    setFdrNotice(step.notice);
+    if (step.showAdvanced) setShowAdvancedFdr(true);
+    if (step.type === 'keep') return;
 
-    setFdrNotice(null);
+    // FDR counts as run once it has set the selection (Undo goes back)
+    setHasRunFdr(true);
     pendingSelectionSourceRef.current = {
       type: 'fdr',
-      index,
+      index: fdrSelectionRequest.index,
       run: fdrRunRef.current,
     };
     setSelected(
-      getNodeIDsFromFeatureIDs(
-        fdrData.features.map((f) => f.feature),
-        leafItems,
-        nodeIDToNodeMap
-      )
+      getNodeIDsFromFeatureIDs(step.featureIDs, leafItems, nodeIDToNodeMap)
     );
   }, [
     fdrSelectionRequest,
@@ -1389,7 +1391,7 @@ export default function Visualisation({
       'features'
     );
     setIsCollectionUpdating(true);
-    await updateExtractionOrCollection({
+    await updateCollection({
       feature_ids: [...selectedFeatureIDs],
     });
     setIsCollectionUpdating(false);
@@ -1399,34 +1401,26 @@ export default function Visualisation({
     clearFdr({ allowRerun: false });
   };
 
-  const handleSaveCollectionClick = async () => {
-    setIsCollectionSaving(true);
-    console.log('saving collection...');
-    let newCollection = await Backend.saveCollectionNew(
-      keycloak.token,
-      featureExtractionID,
-      newCollectionName,
-      [...selectedFeatureIDs],
-      dataSplittingType,
-      trainTestSplitType,
-      patients?.training,
-      patients?.test
-    );
-    toggleCollectionModal();
-    setIsCollectionSaving(false);
+  const handleCollectionSaved = (newCollection) => {
+    setIsCollectionModalOpen(false);
 
     setCollections((c) => [...c, newCollection]);
 
     setHasPendingChanges(false);
+    setPendingFeatureIDs(null);
 
     navigate(
-      `/features/${albumID}/collection/${newCollection.collection.id}/visualize`
+      buildFeaturesPath({
+        albumID,
+        setupID,
+        collectionID: newCollection.collection.id,
+        tab: 'visualize',
+      })
     );
   };
 
   const toggleCollectionModal = () => {
     setIsCollectionModalOpen((o) => !o);
-    setNewCollectionName('');
   };
 
   // A history entry whose selection came from the FDR run that counts as done.
@@ -1571,9 +1565,12 @@ export default function Visualisation({
                             style={{ padding: 0, fontSize: '12px' }}
                             onClick={() =>
                               navigate(
-                                collectionID
-                                  ? `/features/${albumID}/collection/${collectionID}/clinical-features`
-                                  : `/features/${albumID}/clinical-features`
+                                buildFeaturesPath({
+                                  albumID,
+                                  setupID,
+                                  collectionID,
+                                  tab: 'clinical-features',
+                                })
                               )
                             }
                           >
@@ -2094,46 +2091,14 @@ export default function Visualisation({
           </tr>
         </tbody>
       </table>
-      <MyModal
+      <SaveCollectionModal
         isOpen={isCollectionModalOpen}
         toggle={toggleCollectionModal}
-        title={
-          <span>
-            Create new collection for Album <strong>{album}</strong>
-          </span>
-        }
-      >
-        <p>
-          The collection contains{' '}
-          <strong>{selectedFeatureIDs ? selectedFeatureIDs.size : '?'}</strong>{' '}
-          different features (combining modalities, ROIs & feature types)
-        </p>
-        <Form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            await handleSaveCollectionClick();
-          }}
-        >
-          <FormGroup>
-            <Label for="exampleEmail">New Collection Name</Label>
-            <Input
-              type="text"
-              name="collectionName"
-              id="collectionName"
-              placeholder="New collection name..."
-              value={newCollectionName}
-              onChange={(e) => setNewCollectionName(e.target.value)}
-            />
-          </FormGroup>
-          <Button
-            color="primary"
-            onClick={handleSaveCollectionClick}
-            disabled={newCollectionName === '' || isCollectionSaving}
-          >
-            {isCollectionSaving ? 'Saving Collection...' : 'Save Collection'}
-          </Button>
-        </Form>
-      </MyModal>
+        featureIDs={selectedFeatureIDs ? [...selectedFeatureIDs] : []}
+        featureExtractionID={featureExtractionID}
+        setupID={setupID}
+        onSaved={handleCollectionSaved}
+      />
     </div>
   );
 }

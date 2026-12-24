@@ -42,6 +42,7 @@ function Dashboard({ albums, dataFetched, kheopsError }) {
 
   let handleExploreAlbumClick = async (album) => {
     // Redirect to feature table route here
+    // Lands on the latest extraction's default setup (FeaturesRedirect)
     navigate(`/features/${album.album_id}/overview`);
   };
 

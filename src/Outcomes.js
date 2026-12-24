@@ -2,6 +2,7 @@ import {
   Alert,
   Button,
   Form,
+  FormFeedback,
   FormGroup,
   FormText,
   Input,
@@ -19,8 +20,14 @@ import {
 } from './config/constants';
 import Backend from './services/backend';
 import { useKeycloak } from '@react-keycloak/web';
+import { useAlert } from 'react-alert';
 import MyModal from './components/MyModal';
 import { validateLabelFile } from './utils/feature-utils.js';
+import {
+  groupOutcomesByUse,
+  outcomeNamed,
+  outcomeOptionLabel,
+} from './utils/outcomes';
 
 const areAllDefaultValues = (outcomes) => {
   if (!outcomes || outcomes.length === 0) return false;
@@ -77,13 +84,16 @@ export default function Outcomes({
   dataPoints,
   outcomes,
   selectedLabelCategory,
-  setSelectedLabelCategory,
   labelCategories,
   setLabelCategories,
   setFeaturesChart,
-  updateExtractionOrCollection,
+  updateSetup,
+  labelsLocked = false,
+  // The extraction's setups other than the one being edited
+  otherSetups = [],
 }) {
   const { keycloak } = useKeycloak();
+  const alert = useAlert();
 
   const [outcomeModalOpen, setOutcomeModalOpen] = useState(false);
   const [newOutcomeName, setNewOutcomeName] = useState('');
@@ -107,11 +117,10 @@ export default function Outcomes({
     toggleOutcomeModal();
   };
 
-  // Handle outcome selection
+  // Handle outcome selection (a setup always has an outcome)
   const handleOutcomeChange = async (e) => {
     let selectedOutcome = labelCategories.find((c) => c.id === +e.target.value);
-    await saveCurrentOutcome(selectedOutcome ? selectedOutcome : null);
-    setSelectedLabelCategory(selectedOutcome ? selectedOutcome : null);
+    if (selectedOutcome) await selectOutcome(selectedOutcome);
   };
 
   // Toggle outcome creation modal
@@ -124,33 +133,56 @@ export default function Outcomes({
     });
   };
 
+  // Outcomes are shared by the album's extractions: one name, one outcome
+  const duplicateOutcome = outcomeModalOpen
+    ? outcomeNamed(
+        labelCategories,
+        newOutcomeName,
+        isEditingOutcome && selectedLabelCategory
+          ? selectedLabelCategory.id
+          : null
+      )
+    : null;
+
   // Handle create outcome form submission
   const handleCreateOutcomeSubmit = async (e) => {
     e.preventDefault();
+    if (duplicateOutcome) return;
 
-    let newLabelCategory = await Backend.saveLabelCategory(
-      keycloak.token,
-      albumID,
-      newOutcomeType,
-      newOutcomeName
-    );
+    try {
+      let newLabelCategory = await Backend.saveLabelCategory(
+        keycloak.token,
+        albumID,
+        newOutcomeType,
+        newOutcomeName
+      );
 
-    setLabelCategories((c) => [...c, newLabelCategory]);
+      setLabelCategories((c) => [...c, newLabelCategory]);
 
-    // Select the new label category as the active one
-    await saveCurrentOutcome(newLabelCategory);
+      // Use the new outcome in the setup
+      await selectOutcome(newLabelCategory);
+    } catch (err) {
+      alert.error(err.message);
+    }
 
     toggleOutcomeModal();
   };
 
   const handleEditOutcomeSubmit = async (e) => {
     e.preventDefault();
+    if (duplicateOutcome) return;
 
-    let updatedLabelCategory = await Backend.editLabelCategory(
-      keycloak.token,
-      selectedLabelCategory.id,
-      newOutcomeName
-    );
+    let updatedLabelCategory;
+    try {
+      updatedLabelCategory = await Backend.editLabelCategory(
+        keycloak.token,
+        selectedLabelCategory.id,
+        newOutcomeName
+      );
+    } catch (err) {
+      alert.error(err.message);
+      return;
+    }
 
     // Update category name in the list of label categories
     let categoryToUpdateIndex = labelCategories.findIndex(
@@ -159,8 +191,6 @@ export default function Outcomes({
     let categories = [...labelCategories];
     categories[categoryToUpdateIndex] = updatedLabelCategory;
     setLabelCategories(categories);
-
-    setSelectedLabelCategory(updatedLabelCategory);
 
     toggleOutcomeModal();
   };
@@ -174,10 +204,19 @@ export default function Outcomes({
   };
 
   // Handle deleting an outcome
+  // The backend refuses (409) while a setup uses the outcome or its labels
+  // are locked; its message is shown as is
   const handleDeleteOutcomeClick = async () => {
+    if (labelsLocked) return;
+
     let categoryToDelete = selectedLabelCategory;
 
-    await Backend.deleteLabelCategory(keycloak.token, categoryToDelete.id);
+    try {
+      await Backend.deleteLabelCategory(keycloak.token, categoryToDelete.id);
+    } catch (err) {
+      alert.error(err.message);
+      return;
+    }
 
     let categoryToRemoveIndex = labelCategories.findIndex(
       (c) => c.id === categoryToDelete.id
@@ -185,41 +224,55 @@ export default function Outcomes({
     let categories = [...labelCategories];
     categories.splice(categoryToRemoveIndex, 1);
     setLabelCategories(categories);
-
-    setSelectedLabelCategory(null);
   };
 
   if (labelCategories === null) return <div>Loading...</div>;
 
-  const saveCurrentOutcome = async (outcome) => {
-    await Backend.saveCurrentOutcome(
-      keycloak.token,
-      albumID,
-      outcome ? outcome.id : null
-    );
-    setSelectedLabelCategory(outcome);
+  // Changing the outcome of a draft setup also resets its split
+  const selectOutcome = async (outcome) => {
+    try {
+      await updateSetup({
+        label_category_id: outcome.id,
+        training_patients: null,
+        test_patients: null,
+      });
+    } catch (err) {
+      alert.error(err.message);
+    }
   };
 
-  const classificationCategories = labelCategories.filter(
-    (c) => c.label_type === MODEL_TYPES.CLASSIFICATION
-  );
-  const survivalCategories = labelCategories.filter(
-    (c) => c.label_type === MODEL_TYPES.SURVIVAL
-  );
+  // Same layout as the New setup list: outcomes used by the extraction's
+  // other setups first, each with its label status
+  const { used, other } = groupOutcomesByUse(labelCategories, otherSetups);
 
   return (
     <>
       <h3>Patient Outcomes</h3>
 
+      {selectedLabelCategory && labelsLocked && (
+        <Alert color="info" className="mb-3">
+          <FontAwesomeIcon icon="lock" className="mr-2" />
+          The labels of outcome <strong>
+            {selectedLabelCategory.name}
+          </strong>{' '}
+          are locked: a locked setup uses them. They can't be edited and the
+          outcome can't be deleted (it can still be renamed). Create a new
+          outcome to use different labels.
+        </Alert>
+      )}
+
       {/* Alert for all default values */}
       {selectedLabelCategory && outcomes && areAllDefaultValues(outcomes) && (
         <Alert color="danger" className="mb-3">
           <FontAwesomeIcon icon="exclamation-triangle" className="mr-2" />
-          <strong>Outcomes set as Undefined. Please upload a .csv file using the "Import Labels"
-             button with {selectedLabelCategory.label_type === MODEL_TYPES.CLASSIFICATION 
-            ? 'real outcome values' 
-            : 'real event and time values'
-          }.</strong>
+          <strong>
+            Outcomes set as Undefined. Please upload a .csv file using the
+            "Import Labels" button with{' '}
+            {selectedLabelCategory.label_type === MODEL_TYPES.CLASSIFICATION
+              ? 'real outcome values'
+              : 'real event and time values'}
+            .
+          </strong>
         </Alert>
       )}
 
@@ -227,11 +280,12 @@ export default function Outcomes({
       {selectedLabelCategory && outcomes && hasSomeDefaultValues(outcomes) && (
         <Alert color="danger" className="mb-3">
           <FontAwesomeIcon icon="exclamation-triangle" className="mr-2" />
-          <strong>Some patients still have Undefined values. </strong>  
-          Please update all patient {selectedLabelCategory.label_type === MODEL_TYPES.CLASSIFICATION 
-            ? 'outcomes' 
-            : 'event and time values'
-          } or remove incomplete entries before training the model.
+          <strong>Some patients still have Undefined values. </strong>
+          Please update all patient{' '}
+          {selectedLabelCategory.label_type === MODEL_TYPES.CLASSIFICATION
+            ? 'outcomes'
+            : 'event and time values'}{' '}
+          or remove incomplete entries before training the model.
         </Alert>
       )}
 
@@ -255,23 +309,28 @@ export default function Outcomes({
               value={selectedLabelCategory ? selectedLabelCategory.id : ''}
               onChange={handleOutcomeChange}
             >
-              <option key="EMPTY" value="">
-                No Outcome Selected
-              </option>
-              {classificationCategories.length > 0 && (
-                <optgroup label={MODEL_TYPES.CLASSIFICATION}>
-                  {classificationCategories.map((category) => (
+              {/* A setup always has an outcome: no "none" choice once set */}
+              {!selectedLabelCategory && (
+                <option key="EMPTY" value="">
+                  No Outcome Selected
+                </option>
+              )}
+              {used.length > 0 && (
+                <optgroup label="Used by other setups of this extraction">
+                  {used.map(({ category, setupNames }) => (
                     <option key={category.id} value={category.id}>
-                      {category.name}
+                      {outcomeOptionLabel(category, setupNames)}
                     </option>
                   ))}
                 </optgroup>
               )}
-              {survivalCategories.length > 0 && (
-                <optgroup label={MODEL_TYPES.SURVIVAL}>
-                  {survivalCategories.map((category) => (
+              {other.length > 0 && (
+                <optgroup
+                  label={used.length > 0 ? 'Other outcomes' : 'Outcomes'}
+                >
+                  {other.map(({ category }) => (
                     <option key={category.id} value={category.id}>
-                      {category.name}
+                      {outcomeOptionLabel(category)}
                     </option>
                   ))}
                 </optgroup>
@@ -285,7 +344,11 @@ export default function Outcomes({
                   </Button>
                 </InputGroupAddon>
                 <InputGroupAddon addonType="append">
-                  <Button color="danger" onClick={handleDeleteOutcomeClick}>
+                  <Button
+                    color="danger"
+                    onClick={handleDeleteOutcomeClick}
+                    disabled={labelsLocked}
+                  >
                     <FontAwesomeIcon icon="trash-alt" title="Delete Outcome" />
                   </Button>
                 </InputGroupAddon>
@@ -302,7 +365,6 @@ export default function Outcomes({
             isSavingLabels={isSavingLabels}
             setIsSavingLabels={setIsSavingLabels}
             selectedLabelCategory={selectedLabelCategory}
-            setSelectedLabelCategory={setSelectedLabelCategory}
             setLabelCategories={setLabelCategories}
             outcomes={outcomes}
             setFeaturesChart={setFeaturesChart}
@@ -321,7 +383,8 @@ export default function Outcomes({
                   : SURVIVAL_OUTCOMES
               )
             }
-            updateExtractionOrCollection={updateExtractionOrCollection}
+            updateSetup={updateSetup}
+            labelsLocked={labelsLocked}
           />
         </>
       )}
@@ -345,8 +408,14 @@ export default function Outcomes({
               placeholder="Outcome Name"
               required
               value={newOutcomeName}
+              invalid={!!duplicateOutcome}
               onChange={handleOutcomeNameChange}
             />
+            <FormFeedback>
+              An outcome named "{duplicateOutcome && duplicateOutcome.name}"
+              already exists
+              {isEditingOutcome ? '.' : ': select it in the list instead.'}
+            </FormFeedback>
           </FormGroup>
           <FormGroup>
             <Label for="newOutcomeType">Outcome Type</Label>
@@ -369,7 +438,7 @@ export default function Outcomes({
               survival tasks.
             </FormText>
           </FormGroup>
-          <Button color="primary" type="submit">
+          <Button color="primary" type="submit" disabled={!!duplicateOutcome}>
             {isEditingOutcome ? 'Save Outcome' : 'Create New Outcome'}
           </Button>
         </Form>

@@ -3,27 +3,25 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Backend from '../services/backend';
 import { useKeycloak } from '@react-keycloak/web';
+import { useAlert } from 'react-alert';
 
 import './DataLabels.css';
-import {
-  OUTCOME_CLASSIFICATION,
-  PATIENT_FIELDS,
-  TRAIN_TEST_SPLIT_TYPES,
-} from '../config/constants';
+import { OUTCOME_CLASSIFICATION, PATIENT_FIELDS } from '../config/constants';
 
 export default function DataLabels({
   albumID,
   selectedLabelCategory,
-  setSelectedLabelCategory,
   outcomeColumns,
   validateLabelFile,
   isSavingLabels,
   setIsSavingLabels,
   setLabelCategories,
   dataPoints,
-  updateExtractionOrCollection,
+  updateSetup,
+  labelsLocked = false,
 }) {
   let { keycloak } = useKeycloak();
+  const alert = useAlert();
 
   let [editableOutcomes, setEditableOutcomes] = useState({});
 
@@ -56,21 +54,28 @@ export default function DataLabels({
   };
 
   const handleSaveLabelsClick = async (e) => {
+    if (labelsLocked) return;
+
     setIsSavingLabels(true);
 
-    // Reset train/test patients on outcome change
-    await updateExtractionOrCollection({
-      train_test_split_type: TRAIN_TEST_SPLIT_TYPES.AUTO,
-      [PATIENT_FIELDS.TRAINING]: null,
-      [PATIENT_FIELDS.TEST]: null,
-    });
+    try {
+      await Backend.saveLabels(
+        keycloak.token,
+        selectedLabelCategory.id,
+        editableOutcomes,
+        posLabel !== '' ? posLabel : null
+      );
 
-    await Backend.saveLabels(
-      keycloak.token,
-      selectedLabelCategory.id,
-      editableOutcomes,
-      posLabel !== '' ? posLabel : null
-    );
+      // New labels invalidate the draft setup's split (only this setup's)
+      await updateSetup({
+        [PATIENT_FIELDS.TRAINING]: null,
+        [PATIENT_FIELDS.TEST]: null,
+      });
+    } catch (err) {
+      setIsSavingLabels(false);
+      alert.error(err.message);
+      return;
+    }
     setIsSavingLabels(false);
 
     if (isAutoLabellingOpen) {
@@ -86,11 +91,8 @@ export default function DataLabels({
       albumID
     );
 
+    // The selected outcome is derived from these (and the setup)
     setLabelCategories(labelCategories);
-
-    setSelectedLabelCategory(
-      labelCategories.find((c) => c.id === selectedLabelCategory.id)
-    );
   };
 
   const updateEditableOutcomes = (labels) => {
@@ -214,7 +216,11 @@ export default function DataLabels({
         <Button color="primary" onClick={toggleManualLabelling}>
           Manual labelling
         </Button>{' '}
-        <Button color="success" onClick={toggleAutoLabelling}>
+        <Button
+          color="success"
+          onClick={toggleAutoLabelling}
+          disabled={labelsLocked}
+        >
           Import Labels
         </Button>
       </p>
@@ -247,6 +253,7 @@ export default function DataLabels({
                       onChange={(e) => {
                         handleOutcomeInputChange(e, dataPoint, outcomeColumn);
                       }}
+                      disabled={labelsLocked}
                     />
                   </td>
                 ))}
@@ -279,7 +286,7 @@ export default function DataLabels({
         <Button
           color="success"
           onClick={handleSaveLabelsClick}
-          disabled={isSavingLabels}
+          disabled={isSavingLabels || labelsLocked}
         >
           {isSavingLabels ? (
             <>
@@ -326,26 +333,28 @@ export default function DataLabels({
               The selected file is not valid: {labelFileMessage}
             </Alert>
           )}
-        {fileInput.current && fileInput.current.files[0] && isLabelFileValid && (
-          <>
-            <Alert color="success">
-              The selected file is valid: {labelFileMessage}
-            </Alert>
-            <Button
-              color="success"
-              onClick={handleSaveLabelsClick}
-              disabled={isSavingLabels}
-            >
-              {isSavingLabels ? (
-                <>
-                  <FontAwesomeIcon icon="spinner" spin /> Saving Labels
-                </>
-              ) : (
-                'Save Labels'
-              )}
-            </Button>
-          </>
-        )}
+        {fileInput.current &&
+          fileInput.current.files[0] &&
+          isLabelFileValid && (
+            <>
+              <Alert color="success">
+                The selected file is valid: {labelFileMessage}
+              </Alert>
+              <Button
+                color="success"
+                onClick={handleSaveLabelsClick}
+                disabled={isSavingLabels || labelsLocked}
+              >
+                {isSavingLabels ? (
+                  <>
+                    <FontAwesomeIcon icon="spinner" spin /> Saving Labels
+                  </>
+                ) : (
+                  'Save Labels'
+                )}
+              </Button>
+            </>
+          )}
       </Collapse>
     </>
   );

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import SocketContext from './context/SocketContext';
+import { TrainingProvider } from './context/TrainingContext';
 import App from './App';
 import { io } from 'socket.io-client';
 import { pythonBackendBaseURL } from './services/config';
@@ -21,7 +22,7 @@ const keycloakProviderInitConfig = {
   onLoad: 'check-sso',
   silentCheckSsoRedirectUri: window.location.origin + '/silent-check-sso.html',
   checkLoginIframe: false, // Disable iframe checks which can cause security warnings
-  enableLogging: false // Disable debug logging in production
+  enableLogging: false, // Disable debug logging in production
 };
 
 // Connect to Socket.IO
@@ -60,11 +61,13 @@ function AppWrapper(props) {
       eventLogger={eventLogger}
     >
       <SocketContext.Provider value={socket}>
-        <UserContext.Provider value={{ user: user, isAdmin: isAdmin }}>
-          <AlertProvider template={AlertTemplate} {...options}>
-            <App setUser={setUser} setIsAdmin={setIsAdmin} />
-          </AlertProvider>
-        </UserContext.Provider>
+        <TrainingProvider>
+          <UserContext.Provider value={{ user: user, isAdmin: isAdmin }}>
+            <AlertProvider template={AlertTemplate} {...options}>
+              <App setUser={setUser} setIsAdmin={setIsAdmin} />
+            </AlertProvider>
+          </UserContext.Provider>
+        </TrainingProvider>
       </SocketContext.Provider>
     </ReactKeycloakProvider>
   );

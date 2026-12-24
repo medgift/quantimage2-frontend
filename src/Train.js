@@ -1,5 +1,5 @@
-import React, { useCallback, useContext, useEffect, useState } from 'react';
-import { Alert, Button, ListGroup, ListGroupItem } from 'reactstrap';
+import React, { useContext, useEffect, useState } from 'react';
+import { Alert, Button, Collapse, ListGroup, ListGroupItem } from 'reactstrap';
 
 import './Train.css';
 import { useKeycloak } from '@react-keycloak/web';
@@ -12,11 +12,18 @@ import {
   MODEL_TYPES,
   DATA_SPLITTING_TYPES,
   TRAINING_PHASES,
-  SOCKETIO_MESSAGES,
   CV_SPLITS,
 } from './config/constants';
 import TrainingQueue from './components/TrainingQueue';
+import SaveCollectionModal from './components/SaveCollectionModal';
 import SocketContext from './context/SocketContext';
+import {
+  TrainingContext,
+  TRAINING_STATES,
+  isTrainingActive,
+  trainingKey,
+  useTrainingRegistry,
+} from './context/TrainingContext';
 
 export const PATIENT_ID_FIELD = 'PatientID';
 export const ROI_FIELD = 'ROI';
@@ -49,81 +56,57 @@ export default function Train({
   models,
   setModels,
   dataSplittingType,
-  trainTestSplitType,
   patients,
   onNavigateToModels,
+  setup,
+  hasPendingChanges,
+  pendingFeatureIDs,
+  onCollectionSaved,
 }) {
   let { keycloak } = useKeycloak();
 
   let [currentAlgorithm, setCurrentAlgorithm] = useState(null);
   let [algorithmDetailsOpen, setAlgorithmDetailsOpen] = useState(false);
 
-  let [isTraining, setIsTraining] = useState(false);
-  let [currentTrainingID, setCurrentTrainingID] = useState(null);
-  let [nSteps, setNSteps] = useState(0);
-  let [currentPhase, setCurrentPhase] = useState(TRAINING_PHASES.TRAINING);
-  let [currentStep, setCurrentStep] = useState(0);
-
-  let [trainingError, setTrainingError] = useState(null);
-
-  let [showNewModel, setShowNewModel] = useState(false);
+  // Save-collection window: null (closed), 'save' (from the unsaved-selection
+  // warning) or 'intercept' (Train clicked with an unsaved selection)
+  let [saveCollectionMode, setSaveCollectionMode] = useState(null);
 
   let socket = useContext(SocketContext);
 
-  const reinitTraining = () => {
-    setIsTraining(false);
-    setCurrentTrainingID(null);
-    setNSteps(0);
-    setCurrentPhase(TRAINING_PHASES.TRAINING);
-    setCurrentStep(0);
-  };
+  // The training of this setup + collection lives in the app-level registry,
+  // so it is still shown (and can't be started twice) after leaving the tab.
+  // Without a provider (e.g. Train rendered alone) a local one is used.
+  const providedRegistry = useContext(TrainingContext);
+  const localRegistry = useTrainingRegistry(providedRegistry ? null : socket);
+  const registry = providedRegistry || localRegistry;
 
-  const handleTrainingStatus = useCallback(
-    (trainingStatus) => {
-      const trainingID = trainingStatus['training-id'];
-      console.log(`STATUS for Training ${trainingID} !!!`, trainingStatus);
+  const collectionID = collectionInfos ? collectionInfos.collection.id : null;
+  const key = trainingKey(setup?.id, collectionID);
+  const training = registry.trainings[key];
 
-      if (trainingID === currentTrainingID) {
-        if (trainingStatus.complete) {
-          reinitTraining();
-          setModels([trainingStatus.model, ...models]);
-          setShowNewModel(false);
-        } else {
-          if (trainingStatus.failed) {
-            reinitTraining();
-            setTrainingError(trainingStatus.error);
-          } else if (trainingStatus.phase === TRAINING_PHASES.PENDING) {
-            setCurrentPhase(TRAINING_PHASES.PENDING);
-          } else if (trainingStatus.phase === TRAINING_PHASES.TESTING) {
-            setCurrentPhase(TRAINING_PHASES.TESTING);
-            setNSteps(trainingStatus.total);
-            setCurrentStep(trainingStatus.current);
-          } else if (trainingStatus.phase === TRAINING_PHASES.SAVING) {
-            setCurrentPhase(TRAINING_PHASES.SAVING);
-            setNSteps(0);
-            setCurrentStep(0);
-          } else if (trainingStatus.phase === TRAINING_PHASES.TRAINING) {
-            setCurrentPhase(TRAINING_PHASES.TRAINING);
-            setCurrentStep((s) => s + 1);
-          } else {
-            setCurrentStep((s) => s + 1);
-          }
-        }
-      }
-    },
-    [models, setModels, currentTrainingID]
-  );
+  const isTraining = isTrainingActive(training);
 
-  // Subscribe to Socket messages
+  // The parameters / validation text is folded once models exist
+  const hasModels = !!models && models.length > 0;
+  const [isParametersOpen, setIsParametersOpen] = useState(false);
+  const currentPhase = training ? training.phase : TRAINING_PHASES.TRAINING;
+  const nSteps = training ? training.nSteps : 0;
+  const currentStep = training ? training.step : 0;
+  const trainingError =
+    training && training.state === TRAINING_STATES.FAILED
+      ? training.error
+      : null;
+
+  // A model finished (here or while away from the tab) joins the list
+  const finishedModel =
+    training && training.state === TRAINING_STATES.COMPLETE
+      ? training.model
+      : null;
   useEffect(() => {
-    if (!currentTrainingID) return;
-
-    socket.on(SOCKETIO_MESSAGES.TRAINING_STATUS, handleTrainingStatus);
-
-    return () => {
-      socket.off(SOCKETIO_MESSAGES.TRAINING_STATUS, handleTrainingStatus);
-    };
-  }, [socket, handleTrainingStatus, currentTrainingID]);
+    if (finishedModel && !models.some((m) => m.id === finishedModel.id))
+      setModels([finishedModel, ...models]);
+  }, [finishedModel, models, setModels]);
 
   const toggleAlgorithmDetails = (algorithm) => {
     setAlgorithmDetailsOpen((o) => !o);
@@ -131,52 +114,58 @@ export default function Train({
     else setCurrentAlgorithm(algorithm);
   };
 
-  // Handle model train click
-  const handleTrainModelClick = async () => {
-    setIsTraining(true);
-    setTrainingError(null);
+  // Train on the saved collection (or All features) of the setup: the
+  // outcome, labels and split are the setup's, resolved by the backend
+  const startTraining = async () => {
+    registry.begin(key);
 
     try {
       let albumStudies = await Kheops.studies(keycloak.token, album.album_id);
 
-      // Turn labels into a tabular format for Melampus [ [PatientID,Outcome], ... ]
-      // or [ [PatientID,Time,Event], ... ]
-      let labels = transformLabelsToTabular(
-        outcomes,
-        selectedLabelCategory.label_type
-      );
-
       let { trainingID, nSteps } = await trainModel(
         featureExtractionID,
-        collectionInfos ? collectionInfos.collection.id : null,
-        selectedLabelCategory.id,
+        collectionID,
+        setup.id,
         albumStudies,
         album,
-        labels,
-        dataSplittingType,
-        trainTestSplitType,
-        patients?.training ? patients.training : dataPoints,
-        patients?.test,
         metadataColumns[MODALITY_FIELD],
         metadataColumns[ROI_FIELD],
         keycloak.token
       );
 
-      setCurrentTrainingID(trainingID);
-      setNSteps(nSteps);
+      registry.started(key, trainingID, nSteps);
     } catch (e) {
-      reinitTraining();
-      setTrainingError(e.message);
+      registry.failed(key, e.message);
     }
   };
 
-  const handleShowNewModelClick = () => {
-    setShowNewModel(true);
+  // Handle model train click: an unsaved feature selection is not trained on,
+  // offer to save it first
+  const handleTrainModelClick = async () => {
+    if (hasPendingChanges) {
+      setSaveCollectionMode('intercept');
+      return;
+    }
+
+    await startTraining();
   };
 
-  const handleBackToModelsClick = () => {
-    setShowNewModel(false);
+  const handleTrainSavedInsteadClick = async () => {
+    setSaveCollectionMode(null);
+    await startTraining();
   };
+
+  const toggleSaveCollectionModal = () => {
+    setSaveCollectionMode(null);
+  };
+
+  const handleCollectionSaved = (newCollection) => {
+    setSaveCollectionMode(null);
+    onCollectionSaved(newCollection);
+  };
+
+  const savedCollectionName =
+    collectionInfos?.collection?.name || 'All features';
 
   const computeElementsPerClass = (patients) => {
     if (!outcomes) return {};
@@ -285,235 +274,288 @@ export default function Train({
       );
   };
 
+  // Progress of the running training, shown below the button (Training
+  // Queue); the button only stays disabled meanwhile
+  const progressPercent =
+    nSteps > 0 &&
+    currentStep > 0 &&
+    currentPhase !== TRAINING_PHASES.PENDING &&
+    currentPhase !== TRAINING_PHASES.SAVING
+      ? Math.min(Math.floor((currentStep / nSteps) * 100), 100)
+      : null;
+  const trainingStatus =
+    currentPhase === TRAINING_PHASES.PENDING
+      ? 'Training pending'
+      : currentPhase === TRAINING_PHASES.TRAINING
+      ? 'Training model'
+      : currentPhase === TRAINING_PHASES.SAVING
+      ? 'Saving model'
+      : 'Testing model';
+
   let trainingButton = () => {
-    let buttonText = isTraining
-      ? currentPhase === TRAINING_PHASES.PENDING
-        ? 'Training Pending'
-        : currentPhase === TRAINING_PHASES.TRAINING
-          ? 'Training Model'
-          : currentPhase === TRAINING_PHASES.SAVING
-            ? 'Saving Model'
-            : 'Testing Model'
-      : dataSplittingType === DATA_SPLITTING_TYPES.FULL_DATASET
+    const buttonText =
+      dataSplittingType === DATA_SPLITTING_TYPES.FULL_DATASET
         ? 'Train Model'
         : 'Train & Test Model';
-
-    if (nSteps > 0 && currentStep > 0 && currentPhase !== TRAINING_PHASES.PENDING && currentPhase !== TRAINING_PHASES.SAVING) {
-      buttonText += ` (${Math.min(
-        Math.floor((currentStep / nSteps) * 100),
-        100
-      )}%)`;
-    }
-
-    if (isTraining) buttonText += '...';
 
     return (
       <Button
         color="info"
         onClick={handleTrainModelClick}
-        disabled={isTraining || impossibleToTrain}
+        disabled={
+          isTraining ||
+          impossibleToTrain ||
+          unlabelledPatients?.length === dataPoints.length
+        }
       >
-        <>
-          {isTraining && (
-            <>
-              <FontAwesomeIcon icon="spinner" spin />{' '}
-            </>
-          )}
-          <span>{buttonText}</span>
-        </>
+        {buttonText}
       </Button>
     );
   };
 
+  const splitSummary =
+    setup?.data_splitting_type === DATA_SPLITTING_TYPES.TRAIN_TEST_SPLIT
+      ? `Train/test split: ${setup.training_patients?.length ?? 0} training / ${
+          setup.test_patients?.length ?? 0
+        } test patients`
+      : 'Full dataset';
+
+  let header = () => (
+    <div className="mb-3">
+      <h2>
+        Train a <strong>{selectedLabelCategory.label_type}</strong> model in
+        setup <strong>"{setup?.name}"</strong>
+      </h2>
+      <div>
+        Outcome <strong>"{setup?.label_category}"</strong> &middot;{' '}
+        {splitSummary} &middot; Features{' '}
+        <strong>
+          {collectionInfos ? `"${savedCollectionName}"` : savedCollectionName}
+        </strong>
+      </div>
+    </div>
+  );
+
+  let pendingChangesWarning = () => (
+    <Alert color="warning" fade={false}>
+      <FontAwesomeIcon icon="exclamation-triangle" /> Your feature selection has
+      unsaved changes. The model will be trained on the saved{' '}
+      {collectionInfos ? 'collection' : 'features'}{' '}
+      <strong>"{savedCollectionName}"</strong>, not on the current selection.
+      <div className="mt-2">
+        <Button
+          color="primary"
+          size="sm"
+          onClick={() => setSaveCollectionMode('save')}
+        >
+          Save selection as new collection
+        </Button>
+      </div>
+    </Alert>
+  );
+
   let newModelForm = () => (
     <div>
-      <h2>
-        Train a new <strong>{selectedLabelCategory.label_type}</strong> model on
-        album "{album.name}"
-        {collectionInfos ? (
-          <span>
-            , collection <strong>"{collectionInfos.collection.name}"</strong>
-          </span>
-        ) : null}{' '}
-        using current outcome <strong>"{selectedLabelCategory.name}"</strong>
-      </h2>
-      <h4>Model Parameters</h4>
-      {selectedLabelCategory.label_type === MODEL_TYPES.CLASSIFICATION && (
-        <>
-          <h5>Classification Algorithms</h5>
-          <div>The following classification algorithms will be explored</div>
-          <ListGroup horizontal={true} className="justify-content-center">
-            <ListGroupItem>
-              <a
-                href="https://en.wikipedia.org/wiki/Logistic_regression"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Logistic Regression
-              </a>
-              <br />
-              <div>
+      {hasModels && (
+        <Button
+          color="link"
+          size="sm"
+          onClick={() => setIsParametersOpen((open) => !open)}
+          aria-expanded={isParametersOpen}
+        >
+          {isParametersOpen
+            ? 'Hide model parameters and validation'
+            : 'Show model parameters and validation'}
+        </Button>
+      )}
+      {/* Folded once models exist, so the trained models stand out */}
+      <Collapse isOpen={!hasModels || isParametersOpen}>
+        <h4>Model Parameters</h4>
+        {selectedLabelCategory.label_type === MODEL_TYPES.CLASSIFICATION && (
+          <>
+            <h5>Classification Algorithms</h5>
+            <div>The following classification algorithms will be explored</div>
+            <ListGroup horizontal={true} className="justify-content-center">
+              <ListGroupItem>
+                <a
+                  href="https://en.wikipedia.org/wiki/Logistic_regression"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Logistic Regression
+                </a>
+                <br />
+                <div>
+                  <Button
+                    color="link"
+                    onClick={() =>
+                      toggleAlgorithmDetails(
+                        CLASSIFICATION_ALGORITHMS.LOGISTIC_REGRESSION
+                      )
+                    }
+                  >
+                    <small>+ Parameters</small>
+                  </Button>
+                </div>
+              </ListGroupItem>
+              <ListGroupItem>
+                <a
+                  href="https://en.wikipedia.org/wiki/Support-vector_machine"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Support-Vector Machines
+                </a>
+                <br />
+                <div>
+                  <Button
+                    color="link"
+                    onClick={() =>
+                      toggleAlgorithmDetails(CLASSIFICATION_ALGORITHMS.SVM)
+                    }
+                  >
+                    <small>+ Parameters</small>
+                  </Button>
+                </div>
+              </ListGroupItem>
+              <ListGroupItem>
+                <a
+                  href="https://en.wikipedia.org/wiki/Random_forest"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Random Forest
+                </a>
+                <br />
+                <div>
+                  <Button
+                    color="link"
+                    onClick={() =>
+                      toggleAlgorithmDetails(
+                        CLASSIFICATION_ALGORITHMS.RANDOM_FOREST
+                      )
+                    }
+                  >
+                    <small>+ Parameters</small>
+                  </Button>
+                </div>
+              </ListGroupItem>
+            </ListGroup>
+          </>
+        )}
+        {selectedLabelCategory.label_type === MODEL_TYPES.SURVIVAL && (
+          <>
+            <h5>Survival Analysis Algorithms</h5>
+            <div>
+              The following survival analysis algorithms will be explored
+            </div>
+            <ListGroup horizontal={true} className="justify-content-center">
+              <ListGroupItem>
+                <a
+                  href="https://scikit-survival.readthedocs.io/en/stable/api/generated/sksurv.linear_model.CoxPHSurvivalAnalysis.html"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Cox Proportional Hazards Model
+                </a>
+                <br />
+                <Button
+                  color="link"
+                  onClick={() =>
+                    toggleAlgorithmDetails(SURVIVAL_ALGORITHMS.COX_MODEL)
+                  }
+                >
+                  <small>+ Parameters</small>
+                </Button>
+              </ListGroupItem>
+              <ListGroupItem>
+                <a
+                  href="https://scikit-survival.readthedocs.io/en/stable/api/generated/sksurv.linear_model.CoxnetSurvivalAnalysis.html"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Cox Proportional Hazards Model with Elastic Net Penalty
+                </a>
+                <br />
                 <Button
                   color="link"
                   onClick={() =>
                     toggleAlgorithmDetails(
-                      CLASSIFICATION_ALGORITHMS.LOGISTIC_REGRESSION
+                      SURVIVAL_ALGORITHMS.COX_MODEL_ELASTIC
                     )
                   }
                 >
                   <small>+ Parameters</small>
                 </Button>
-              </div>
-            </ListGroupItem>
-            <ListGroupItem>
-              <a
-                href="https://en.wikipedia.org/wiki/Support-vector_machine"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Support-Vector Machines
-              </a>
-              <br />
-              <div>
+              </ListGroupItem>
+              <ListGroupItem>
+                <a
+                  href="https://scikit-survival.readthedocs.io/en/stable/api/generated/sksurv.linear_model.IPCRidge.html"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Accelerated failure time model with inverse probability of
+                  censoring weights
+                </a>
+                <br />
                 <Button
                   color="link"
                   onClick={() =>
-                    toggleAlgorithmDetails(CLASSIFICATION_ALGORITHMS.SVM)
+                    toggleAlgorithmDetails(SURVIVAL_ALGORITHMS.IPC)
                   }
                 >
                   <small>+ Parameters</small>
                 </Button>
-              </div>
-            </ListGroupItem>
-            <ListGroupItem>
-              <a
-                href="https://en.wikipedia.org/wiki/Random_forest"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Random Forest
-              </a>
-              <br />
-              <div>
-                <Button
-                  color="link"
-                  onClick={() =>
-                    toggleAlgorithmDetails(
-                      CLASSIFICATION_ALGORITHMS.RANDOM_FOREST
-                    )
-                  }
-                >
-                  <small>+ Parameters</small>
-                </Button>
-              </div>
-            </ListGroupItem>
-          </ListGroup>
-        </>
-      )}
-      {selectedLabelCategory.label_type === MODEL_TYPES.SURVIVAL && (
-        <>
-          <h5>Survival Analysis Algorithms</h5>
-          <div>The following survival analysis algorithms will be explored</div>
-          <ListGroup horizontal={true} className="justify-content-center">
-            <ListGroupItem>
-              <a
-                href="https://scikit-survival.readthedocs.io/en/stable/api/generated/sksurv.linear_model.CoxPHSurvivalAnalysis.html"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Cox Proportional Hazards Model
-              </a>
-              <br />
-              <Button
-                color="link"
-                onClick={() =>
-                  toggleAlgorithmDetails(SURVIVAL_ALGORITHMS.COX_MODEL)
-                }
-              >
-                <small>+ Parameters</small>
-              </Button>
-            </ListGroupItem>
-            <ListGroupItem>
-              <a
-                href="https://scikit-survival.readthedocs.io/en/stable/api/generated/sksurv.linear_model.CoxnetSurvivalAnalysis.html"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Cox Proportional Hazards Model with Elastic Net Penalty
-              </a>
-              <br />
-              <Button
-                color="link"
-                onClick={() =>
-                  toggleAlgorithmDetails(SURVIVAL_ALGORITHMS.COX_MODEL_ELASTIC)
-                }
-              >
-                <small>+ Parameters</small>
-              </Button>
-            </ListGroupItem>
-            <ListGroupItem>
-              <a
-                href="https://scikit-survival.readthedocs.io/en/stable/api/generated/sksurv.linear_model.IPCRidge.html"
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                Accelerated failure time model with inverse probability of
-                censoring weights
-              </a>
-              <br />
-              <Button
-                color="link"
-                onClick={() => toggleAlgorithmDetails(SURVIVAL_ALGORITHMS.IPC)}
-              >
-                <small>+ Parameters</small>
-              </Button>
-            </ListGroupItem>
-          </ListGroup>
-        </>
-      )}
-      <h5 className="mt-3">Data Normalization Algorithms</h5>
-      <div>The following data standardization techniques will be explored</div>
-      <ListGroup horizontal={true} className="justify-content-center">
-        <ListGroupItem>
-          <a
-            href="https://en.wikipedia.org/wiki/Standard_score"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Standardization
-          </a>
-        </ListGroupItem>
-        <ListGroupItem>
-          <a
-            href="https://en.wikipedia.org/wiki/Feature_scaling#Rescaling_(min-max_normalization)"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Min-Max Scaling
-          </a>
-        </ListGroupItem>
-      </ListGroup>
-      <hr />
-      <div>
-        <h4>Model Validation</h4>
+              </ListGroupItem>
+            </ListGroup>
+          </>
+        )}
+        <h5 className="mt-3">Data Normalization Algorithms</h5>
         <div>
-          {dataSplittingType === DATA_SPLITTING_TYPES.FULL_DATASET ? (
-            <p>
-              All the available features & patients will be used to train the
-              model. A stratified K-fold cross-validation is used to estimate
-              the generalization performance.
-            </p>
-          ) : (
-            <p>
-              Only the training data will be used for the creation of the model,
-              which uses a stratified K-fold cross-validation method to select
-              the model with the best AUC metric. Subsequently, this model is
-              then applied on the test data, using the Bootstrap method to give
-              a range of performance metrics.
-            </p>
-          )}
+          The following data standardization techniques will be explored
         </div>
-      </div>
+        <ListGroup horizontal={true} className="justify-content-center">
+          <ListGroupItem>
+            <a
+              href="https://en.wikipedia.org/wiki/Standard_score"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Standardization
+            </a>
+          </ListGroupItem>
+          <ListGroupItem>
+            <a
+              href="https://en.wikipedia.org/wiki/Feature_scaling#Rescaling_(min-max_normalization)"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Min-Max Scaling
+            </a>
+          </ListGroupItem>
+        </ListGroup>
+        <hr />
+        <div>
+          <h4>Model Validation</h4>
+          <div>
+            {dataSplittingType === DATA_SPLITTING_TYPES.FULL_DATASET ? (
+              <p>
+                All the available features & patients will be used to train the
+                model. A stratified K-fold cross-validation is used to estimate
+                the generalization performance.
+              </p>
+            ) : (
+              <p>
+                Only the training data will be used for the creation of the
+                model, which uses a stratified K-fold cross-validation method to
+                select the model with the best AUC metric. Subsequently, this
+                model is then applied on the test data, using the Bootstrap
+                method to give a range of performance metrics.
+              </p>
+            )}
+          </div>
+        </div>
+      </Collapse>
       <MyModal
         isOpen={algorithmDetailsOpen}
         toggle={toggleAlgorithmDetails}
@@ -525,6 +567,7 @@ export default function Train({
       {albumExtraction && (
         <>
           <h3>Train Model</h3>
+          {hasPendingChanges && pendingChangesWarning()}
           {trainingWarning()}
           {trainingButton()}
           {trainingError && (
@@ -722,18 +765,15 @@ export default function Train({
     <>
       {albumExtraction && (
         <>
-          <h3>Model Training Queue</h3>
+          <h3 className="mt-4">Model Training Queue</h3>
           <TrainingQueue
-            collections={[{ id: featureExtractionID, name: collectionInfos?.collection?.name || 'Current Collection' }]}
-            onTrainModel={handleShowNewModelClick}
             isTraining={isTraining}
-            trainingProgress={currentStep / nSteps}
+            trainingProgress={
+              progressPercent !== null ? progressPercent / 100 : 0
+            }
+            trainingStatus={trainingStatus}
             models={models}
-            featureExtractionID={featureExtractionID}
-            selectedLabelCategory={selectedLabelCategory}
             onNavigateToModels={onNavigateToModels}
-            dataSplittingType={dataSplittingType}
-            patients={patients}
           />
         </>
       )}
@@ -745,12 +785,9 @@ export default function Train({
       <Alert color="info">
         You have not created any outcomes yet.
         <ol>
-          <li>
-            Go to the "Outcomes" tab and create a new outcome using the "Create
-            New Outcome" button
-          </li>
+          <li>Go to the "Setup" tab and create a new outcome for this setup</li>
           <li>Input or upload the patient labels for that outcome</li>
-          <li>Set an outcome as "current" by selecting it in the list</li>
+          <li>Lock the setup</li>
         </ol>
       </Alert>
     );
@@ -759,54 +796,46 @@ export default function Train({
   if (!selectedLabelCategory || dataPoints.length === 0) {
     return (
       <Alert color="info">
-        You have not selected a current outcome or no patient has an outcome
-        assigned. Go to the "Outcomes" tab and create or select an existing
-        outcome from the list and assign outcomes to the patients.
+        This setup has no outcome or no patient has an outcome assigned. Go to
+        the "Setup" tab to choose the setup's outcome and assign outcomes to the
+        patients.
       </Alert>
     );
   }
 
-  if (models.length === 0) {
-    return newModelForm();
-  } else {
-    if (showNewModel)
-      return (
-        <>
-          <div>
-            <Button color="primary" onClick={handleBackToModelsClick}>
-              <FontAwesomeIcon icon="arrow-left"></FontAwesomeIcon>{' '}
-              <span>Back to existing models</span>
-            </Button>
-          </div>
-          <p> </p>
-          {newModelForm()}
-        </>
-      );
-    else
-      return (
-        <>
-          <h2>
-            Existing models for album {album.name}{' '}
-            {collectionInfos ? (
-              <span>, collection "{collectionInfos.collection.name}"</span>
-            ) : null}
-          </h2>
-          <div>
-            <Button
-              color="primary"
-              onClick={handleShowNewModelClick}
-              disabled={unlabelledPatients?.length === dataPoints.length}
-            >
-              <FontAwesomeIcon icon="plus"></FontAwesomeIcon>{' '}
-              <span>
-                Train a new <strong>{selectedLabelCategory.label_type}</strong>{' '}
-                model using current outcome{' '}
-                <strong>"{selectedLabelCategory.name}"</strong>
-              </span>
-            </Button>
-          </div>
-          {modelsList}
-        </>
-      );
-  }
+  return (
+    <>
+      {header()}
+      {newModelForm()}
+      {modelsList}
+      <SaveCollectionModal
+        isOpen={saveCollectionMode !== null}
+        toggle={toggleSaveCollectionModal}
+        featureIDs={pendingFeatureIDs}
+        featureExtractionID={featureExtractionID}
+        setupID={setup?.id}
+        onSaved={handleCollectionSaved}
+        extraContent={
+          saveCollectionMode === 'intercept' && (
+            <>
+              <p>
+                Your feature selection is not saved. Save it as a new collection
+                to train on it.
+              </p>
+              <p>
+                <Button
+                  color="secondary"
+                  outline
+                  onClick={handleTrainSavedInsteadClick}
+                >
+                  Train on '{savedCollectionName}' instead
+                </Button>
+              </p>
+              <hr />
+            </>
+          )
+        }
+      />
+    </>
+  );
 }

@@ -10,15 +10,21 @@ export async function request(
       // JSON.parse('<!doctype...') mask the real status with a cryptic
       // "Unexpected token '<'" error.
       let message = null;
+      let details;
       try {
         const body = await response.json();
         message = body.error || body.message;
+        if (Array.isArray(body.details)) details = body.details;
       } catch (e) {
         message = null;
       }
-      throw new Error(
+      const error = new Error(
         message || `Request failed (${response.status} ${response.statusText})`
       );
+      // Callers show the validation details (e.g. setup lock) and branch on 404/409
+      error.status = response.status;
+      error.details = details;
+      throw error;
     } else {
       try {
         let body = await response.json();
@@ -41,14 +47,14 @@ export async function rawRequest(
     token = null,
     multipart = false,
     headers = new Headers({
-      Accept: 'application/json'
-    })
+      Accept: 'application/json',
+    }),
   } = {}
 ) {
   try {
     let options = {
       headers: headers,
-      method: method
+      method: method,
     };
 
     // Authentication
@@ -81,9 +87,9 @@ export async function downloadFile(url, token, data = null) {
 
     let options = { headers: headers };
 
-    if (data != null){
-      options["body"] = JSON.stringify(data);
-      options["method"] = "POST";
+    if (data != null) {
+      options['body'] = JSON.stringify(data);
+      options['method'] = 'POST';
     }
 
     let response = await fetch(url, options);
